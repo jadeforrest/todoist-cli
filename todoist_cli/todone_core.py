@@ -203,6 +203,7 @@ class Todone:
         views = {i.id: self._task_view(i, dates.get(i.id), today, at_risk, kids) for i in items}
         inbox = self._inbox_ids(views, today, at_risk, kids)
         inbox_ids = set(inbox)
+        nested = nested_ids(self.tasks)
         placement = place_items(items, dates, today, buckets)
         today_ids = placement["overdue"] + placement["today"]
         planned = self._planned(items, placement, today, buckets, capacity, views)
@@ -225,7 +226,9 @@ class Todone:
             ],
             # Inbox tasks have their own panel, so the tray doesn't repeat them.
             "tray": [views[i] for i in placement["tray"] if i not in inbox_ids],
-            "inbox": [views[i] for i in inbox],
+            # A subtask shows inside its parent's card, so the panel lists only the
+            # top level; it stays out of the tray too.
+            "inbox": [views[i] for i in inbox if i not in nested],
             "timers": [
                 {"task_id": t.task_id, "title": t.title, "started_at": t.started_at.isoformat(),
                  "is_log": t.is_log}
@@ -612,6 +615,12 @@ def spread(minutes: int, start: date, buckets: list[date], capacity: dict[date, 
     last = max(out, default=start)
     out[last] = out.get(last, 0) + need
     return out
+
+
+def nested_ids(tasks: list[dict]) -> set[str]:
+    """Ids of open tasks whose parent is also open (so they show in its card)."""
+    open_ids = {t["id"] for t in tasks}
+    return {t["id"] for t in tasks if t.get("parent_id") in open_ids}
 
 
 def children_index(tasks: list[dict]) -> dict[str, list[dict]]:

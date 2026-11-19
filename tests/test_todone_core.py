@@ -930,12 +930,25 @@ class TestInboxPanel:
         client.tasks["t22"] = {"id": "t22", "content": "Dated inbox task", "priority": 1,
                                "project_id": "inbox", "labels": [],
                                "due": {"date": "2026-11-17", "string": "tomorrow", "is_recurring": False}}
+        client.tasks["t23"] = {"id": "t23", "content": "Inbox subtask", "priority": 4,
+                               "project_id": "inbox", "parent_id": "t21", "labels": []}
+        client.tasks["t24"] = {"id": "t24", "content": "Orphaned inbox subtask", "priority": 1,
+                               "project_id": "inbox", "parent_id": "gone", "labels": []}
         app.refresh()
         return app
 
+    def test_subtasks_only_inside_parent_card(self):
+        snap = self._app().snapshot()
+        assert "t23" not in ids(snap["inbox"]) + ids(snap["tray"])
+        t21 = next(t for t in snap["inbox"] if t["id"] == "t21")
+        assert [s["id"] for s in t21["subtasks"]] == ["t23"]
+
+    def test_subtask_of_closed_parent_stays_in_panel(self):
+        assert "t24" in ids(self._app().snapshot()["inbox"])
+
     def test_lists_unsectioned_inbox_tasks_by_priority(self):
         snap = self._app().snapshot()
-        assert ids(snap["inbox"]) == ["t21", "t22", "t10"]  # P1, then P4s by title
+        assert ids(snap["inbox"]) == ["t21", "t22", "t24", "t10"]  # P1, then P4s by title
 
     def test_sectioned_inbox_tasks_left_out(self):
         assert "t20" not in ids(self._app().snapshot()["inbox"])
