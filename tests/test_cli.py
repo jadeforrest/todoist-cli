@@ -2178,10 +2178,26 @@ class TestPlanOverdueDates:
         )
         instance.update_task.assert_any_call("t1", due_date=self.BEYOND.isoformat())
 
-    def test_future_dated_task_that_fits_nowhere_keeps_its_date(self, tmp_path):
+    def test_task_dated_later_in_the_horizon_that_fits_nowhere_is_parked(self, tmp_path):
+        # Left on its day, that day would show work it has no time for.
         task = _plan_task(
             "t1", "Later thing", priority=2,
             due_date=PLAN_BUCKETS[2].isoformat(), project_id="inbox-1",
+        )
+        instance = self._run([task], tmp_path)
+        instance.update_task.assert_any_call("t1", due_date=self.BEYOND.isoformat())
+
+    def test_task_with_a_deadline_inside_the_horizon_is_parked_on_the_deadline(self, tmp_path):
+        task = _plan_task(
+            "t1", "Due soon", priority=2, due_date=PLAN_BUCKETS[1].isoformat(),
+            deadline=PLAN_BUCKETS[2].isoformat(), project_id="inbox-1",
+        )
+        instance = self._run([task], tmp_path)
+        instance.update_task.assert_any_call("t1", due_date=PLAN_BUCKETS[2].isoformat())
+
+    def test_task_dated_past_the_horizon_that_fits_nowhere_keeps_its_date(self, tmp_path):
+        task = _plan_task(
+            "t1", "Next month", priority=2, due_date="2026-09-15", project_id="inbox-1",
         )
         instance = self._run([task], tmp_path)
         assert [c for c in instance.update_task.call_args_list if "due_date" in c.kwargs] == []
@@ -2321,7 +2337,7 @@ class TestPlanHelpers:
         args = argparse.Namespace(yes=False)
         result = planner.PlanResult([], [], []) if False else MagicMock()
         with patch("todoist_cli.cli.planner.earliest_scheduled_dates", return_value={"t1": date(2026, 8, 3)}), \
-             patch("todoist_cli.cli.planner.park_overdue_dates", side_effect=lambda d, *a: d), \
+             patch("todoist_cli.cli.planner.park_unplaced_dates", side_effect=lambda d, *a: d), \
              patch("todoist_cli.cli._print_schedule"), \
              patch("builtins.input", side_effect=["zzz", "y"]):
             out = cli._approve_plan(args, False, [], {}, result, [date(2026, 8, 3)], {}, date(2026, 8, 3))

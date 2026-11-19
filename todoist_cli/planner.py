@@ -555,7 +555,7 @@ def _place_pinned(
         # An overdue pinned item is still outstanding work, and today is the
         # earliest it can be done, so it lands on the first bucket rather than
         # falling off the plan with its day. Its due date is still never
-        # written back (see park_overdue_dates) — this only makes it visible
+        # written back (see park_unplaced_dates) — this only makes it visible
         # and lets it consume the capacity it is going to consume anyway.
         day = item.due_date
         if day is not None and buckets and day < buckets[0]:
@@ -770,26 +770,30 @@ def next_weekday(day: date) -> date:
     return day
 
 
-def park_overdue_dates(
-    final_dates: dict[str, date], items: list[Item], today: date, parking_day: date
+def park_unplaced_dates(
+    final_dates: dict[str, date], items: list[Item], today: date, buckets: list[date]
 ) -> dict[str, date]:
-    """Re-date work the plan left on today or in the past.
+    """Re-date work the plan found no room for anywhere in the horizon.
 
     A due date says when you intend to work on something, so yesterday is not a
     plan — unlike a deadline, which is a commitment and stays in the past once
-    missed (and which this command never writes at all). Nor is today, once the
-    plan found no room for it there: leaving it would show today holding far
-    more work than it has time for. Anything the packing passes placed already
-    holds a bucket date, which is today or later by construction, so this
-    covers the two ways such a date survives a run: an item that got no slot
-    because every bucket was full, and an explicit date typed into the editor
-    (only a past one: typing today means "do it today").
+    missed (and which this command never writes at all). Nor is any day of the
+    horizon the plan found no room on: leaving the date would show that day
+    (usually today or tomorrow, where work gets pushed) holding far more work
+    than it has time for. Anything the packing passes placed already holds a
+    bucket date, which is today or later by construction, so this covers the
+    two ways such a date survives a run: an item dated on or before the last
+    day of the horizon that got no slot because every bucket was full, and an
+    explicit date typed into the editor (only a past one: typing a day means
+    "do it then"). Work dated past the horizon keeps its date; this plan was
+    never going to reach it.
 
     Where it goes depends on whether it has a deadline. One that does is parked
-    on `parking_day` — the last day of the horizon — so it stays in view while
-    it is still this week's problem. One that doesn't is parked on the first
-    weekday after it, out of the week: nothing says it must happen now, and the
-    next plan picks it up again as days open up.
+    on the last planned day on or before its deadline (see _deadline_parking_day),
+    so it stays in view while it is still this week's problem and never moves
+    past the date it is due. One that doesn't is parked on the first weekday
+    after the horizon, out of the week: nothing says it must happen now, and
+    the next plan picks it up again as days open up.
 
     Pinned items are skipped: their due dates are never written back, because
     the only field available is `due_date`, which would drop a time of day.
@@ -798,14 +802,24 @@ def park_overdue_dates(
     no due date at all is skipped as well — there is nothing to correct.
     """
     parked = dict(final_dates)
-    beyond = next_weekday(parking_day)
+    if not buckets:
+        return parked
+    beyond = next_weekday(buckets[-1])
     for item in items:
-        if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:
+        if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:
             continue
         current = parked.get(item.id)
         if current is None or current < today:
-            parked[item.id] = parking_day if item.deadline is not None else beyond
+            parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)
     return parked
+
+
+def _deadline_parking_day(deadline: date, buckets: list[date]) -> date:
+    """The last planned day on or before `deadline`, or the first planned day
+    when the deadline comes before all of them (already missed: the soonest it
+    can still be done)."""
+    on_time = [d for d in buckets if d <= deadline]
+    return on_time[-1] if on_time else buckets[0]
 
 
 # ---------------------------------------------------------------------------
@@ -877,8 +891,9 @@ def render_editor_text(result: PlanResult, buckets: list[date], capacity: dict[d
     lines = [
         "# todoist plan -- the DATE column is authoritative. Save and quit to apply.",
         "# Set a date to `-`, or delete the line, to leave that task's date unchanged.",
-        "# An overdue task is moved to the last day of the horizon either way: a due",
-        "# date says when you plan to work on something, so it is never left in the past.",
+        "# A task left with no slot is re-dated either way: by its deadline if it has",
+        "# one, otherwise past the horizon. A due date says when you plan to work on",
+        "# something, so it is never left in the past or on a day with no room for it.",
         "",
     ]
 
@@ -927,8 +942,8 @@ def _render_at_risk(at_risk: list[Item], earliest: dict[str, date]) -> list[str]
     if not at_risk:
         return []
     lines = [
-        "# At risk (won't fit in time) -- dates left as `-` are not rescheduled,",
-        "# except overdue ones, which move to the last day of the horizon:",
+        "# At risk (won't fit in time) -- one left with no slot is re-dated even as `-`:",
+        "# to its deadline (or the horizon's last day) if it has one, else past the horizon:",
     ]
     for item in sorted(at_risk, key=lambda i: i.sort_key()):
         # Name the date that's actually in trouble. An at-risk item without a

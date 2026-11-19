@@ -376,8 +376,8 @@ class TestPlanning:
         items, capacity = app._items(), app._capacity()
         buckets = sorted(capacity)
         result = planner.pack(items, capacity)
-        expected = planner.park_overdue_dates(
-            planner.earliest_scheduled_dates(result, buckets), items, MONDAY, buckets[-1]
+        expected = planner.park_unplaced_dates(
+            planner.earliest_scheduled_dates(result, buckets), items, MONDAY, buckets
         )
         snap = app.propose_plan()
         assert snap["planning"]

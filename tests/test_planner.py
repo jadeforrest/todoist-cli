@@ -681,7 +681,7 @@ class TestPack:
         result = planner.pack([pinned], {d1: 60})
         assert pinned.due_date == date(2026, 7, 20)
         final = planner.earliest_scheduled_dates(result, [d1])
-        assert planner.park_overdue_dates(final, [pinned], d1, d1) == {"p": d1}
+        assert planner.park_unplaced_dates(final, [pinned], d1, [d1]) == {"p": d1}
 
     def test_unscheduled_without_deadline_is_not_at_risk(self):
         buckets = [date(2026, 7, 28)]
@@ -1074,21 +1074,26 @@ class TestPackPassOrdering:
         assert [c.item.id for c in result.schedule[date(2026, 7, 28)]] == ["high", "low"]
 
 
-class TestParkOverdueDates:
+class TestParkUnplacedDates:
     TODAY = date(2026, 7, 28)  # a Tuesday
+    BUCKETS = [
+        date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30), date(2026, 7, 31),
+        date(2026, 8, 3), date(2026, 8, 4),
+    ]
+    TOMORROW = date(2026, 7, 29)
     LAST = date(2026, 8, 4)  # a Tuesday
     BEYOND = date(2026, 8, 5)  # the weekday after LAST
     PAST = date(2026, 7, 20)
-    DEADLINE = date(2026, 8, 10)
+    DEADLINE = date(2026, 8, 10)  # past the horizon
 
     def park(self, final_dates, items):
-        return planner.park_overdue_dates(final_dates, items, self.TODAY, self.LAST)
+        return planner.park_unplaced_dates(final_dates, items, self.TODAY, self.BUCKETS)
 
     def test_overdue_item_with_no_slot_and_no_deadline_goes_past_the_horizon(self):
         # It fit nowhere and nothing says it must happen this week.
         assert self.park({}, [item("a", due_date=self.PAST)]) == {"a": self.BEYOND}
 
-    def test_overdue_item_with_no_slot_and_a_deadline_goes_to_the_last_day(self):
+    def test_overdue_item_with_no_slot_and_a_later_deadline_goes_to_the_last_day(self):
         overdue = item("a", due_date=self.PAST, deadline=self.DEADLINE)
         assert self.park({}, [overdue]) == {"a": self.LAST}
 
@@ -1096,15 +1101,46 @@ class TestParkOverdueDates:
         # Left on today, it would show today holding work it has no time for.
         assert self.park({}, [item("a", due_date=self.TODAY)]) == {"a": self.BEYOND}
 
-    def test_item_due_today_with_a_deadline_and_no_slot_goes_to_the_last_day(self):
+    def test_item_due_today_with_a_later_deadline_and_no_slot_goes_to_the_last_day(self):
         today = item("a", due_date=self.TODAY, deadline=self.DEADLINE)
         assert self.park({}, [today]) == {"a": self.LAST}
 
-    def test_item_due_tomorrow_with_no_slot_is_left_alone(self):
-        assert self.park({}, [item("a", due_date=date(2026, 7, 29))]) == {}
+    def test_item_due_tomorrow_with_no_slot_is_parked_too(self):
+        # The same pile one day out: work pushed to tomorrow that the plan
+        # found no room for would keep tomorrow overbooked.
+        assert self.park({}, [item("a", due_date=self.TOMORROW)]) == {"a": self.BEYOND}
+
+    def test_item_due_on_the_last_day_with_no_slot_is_parked(self):
+        assert self.park({}, [item("a", due_date=self.LAST)]) == {"a": self.BEYOND}
+
+    def test_item_due_past_the_horizon_keeps_its_date(self):
+        # The plan was never going to reach it, so there is nothing to correct.
+        assert self.park({}, [item("a", due_date=self.BEYOND)]) == {}
+
+    def test_deadline_inside_the_horizon_parks_on_the_deadline(self):
+        # Never parked past the date it is due.
+        thu = date(2026, 7, 30)
+        assert self.park({}, [item("a", due_date=self.TOMORROW, deadline=thu)]) == {"a": thu}
+
+    def test_deadline_on_a_weekend_parks_on_the_weekday_before(self):
+        sat = date(2026, 8, 1)
+        parked = self.park({}, [item("a", due_date=self.TOMORROW, deadline=sat)])
+        assert parked == {"a": date(2026, 7, 31)}
+
+    def test_deadline_on_the_last_day_parks_on_the_last_day(self):
+        assert self.park({}, [item("a", due_date=self.TOMORROW, deadline=self.LAST)]) == {"a": self.LAST}
+
+    def test_missed_deadline_parks_on_the_first_planned_day(self):
+        # Already late: the soonest it can still be done.
+        missed = item("a", due_date=self.PAST, deadline=self.PAST)
+        assert self.park({}, [missed]) == {"a": self.TODAY}
 
     def test_item_due_today_the_editor_kept_on_today_is_left_alone(self):
         assert self.park({"a": self.TODAY}, [item("a", due_date=self.TODAY)]) == {"a": self.TODAY}
+
+    def test_item_due_tomorrow_the_editor_kept_on_tomorrow_is_left_alone(self):
+        kept = {"a": self.TOMORROW}
+        assert self.park(kept, [item("a", due_date=self.TOMORROW)]) == kept
 
     def test_overdue_item_the_packer_placed_keeps_its_bucket_date(self):
         placed = {"a": date(2026, 7, 29)}
@@ -1121,8 +1157,12 @@ class TestParkOverdueDates:
         # Recurring/timed: the only writable field would drop the recurrence.
         assert self.park({}, [item("a", due_date=self.PAST, pinned=True)]) == {}
 
-    def test_pinned_item_due_today_is_left_alone(self):
-        assert self.park({}, [item("a", due_date=self.TODAY, pinned=True)]) == {}
+    def test_pinned_item_due_tomorrow_is_left_alone(self):
+        assert self.park({}, [item("a", due_date=self.TOMORROW, pinned=True)]) == {}
+
+    def test_recurring_item_due_tomorrow_is_left_alone(self):
+        rec = item("a", due_date=self.TOMORROW, recurrence="every day")
+        assert self.park({}, [rec]) == {}
 
     def test_undated_item_with_no_slot_is_left_alone(self):
         assert self.park({}, [item("a")]) == {}
@@ -1145,9 +1185,14 @@ class TestParkOverdueDates:
         assert parked == {"a": self.BEYOND, "b": date(2026, 7, 29)}
 
     def test_horizon_ending_friday_parks_past_the_weekend(self):
-        friday = date(2026, 7, 31)
-        parked = planner.park_overdue_dates({}, [item("a", due_date=self.PAST)], self.TODAY, friday)
+        week = [date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30), date(2026, 7, 31)]
+        parked = planner.park_unplaced_dates({}, [item("a", due_date=self.PAST)], self.TODAY, week)
         assert parked == {"a": date(2026, 8, 3)}
+
+    def test_no_buckets_changes_nothing(self):
+        assert planner.park_unplaced_dates({"b": self.PAST}, [item("a", due_date=self.PAST)], self.TODAY, []) == {
+            "b": self.PAST
+        }
 
 
 class TestNextWeekday:
@@ -1576,8 +1621,8 @@ _PARK_ITEMS = st.lists(
 
 
 class TestParkingProperties:
-    """Over any plan pack() produces: nothing writable is left on today or the
-    past without a slot, what pack() placed is never moved, and parked work
+    """Over any plan pack() produces: nothing writable dated inside the horizon
+    or before it is left without a slot, what pack() placed is never moved, and parked work
     lands on the day its deadline (or lack of one) calls for."""
 
     @given(_PARK_ITEMS, st.lists(st.integers(0, 240), min_size=len(_BUCKETS), max_size=len(_BUCKETS)))
@@ -1586,14 +1631,20 @@ class TestParkingProperties:
         today, last = _BUCKETS[0], _BUCKETS[-1]
         result = planner.pack(items, dict(zip(_BUCKETS, minutes)))
         earliest = planner.earliest_scheduled_dates(result, _BUCKETS)
-        parked = planner.park_overdue_dates(earliest, items, today, last)
+        parked = planner.park_unplaced_dates(earliest, items, today, _BUCKETS)
         for i in items:
             writable = not i.pinned and i.recurrence is None and i.due_date is not None
             if i.id in earliest:
                 assert parked[i.id] == earliest[i.id]
-            elif writable and i.due_date <= today:
-                expected = last if i.deadline is not None else planner.next_weekday(last)
-                assert parked[i.id] == expected
+            elif writable and i.due_date <= last:
+                if i.deadline is None:
+                    assert parked[i.id] == planner.next_weekday(last)
+                else:
+                    # A planned day, and never after the deadline unless the
+                    # deadline is already before every planned day.
+                    assert parked[i.id] in _BUCKETS
+                    assert parked[i.id] <= max(i.deadline, today)
+                    assert not [d for d in _BUCKETS if parked[i.id] < d <= i.deadline]
                 assert parked[i.id].weekday() < 5
             else:
                 assert i.id not in parked
@@ -1752,7 +1803,7 @@ class TestPackSoftRecurring:
 
     def test_overdue_recurring_task_is_never_parked(self):
         rec = item("rec", due_date=date(2026, 7, 20), recurrence="every! 3 days")
-        assert planner.park_overdue_dates({}, [rec], TUE, TUE2) == {}
+        assert planner.park_unplaced_dates({}, [rec], TUE, _BUCKETS) == {}
 
     def test_editor_marks_plan_only_rows(self):
         rec = item("rec", minutes=30, due_date=TUE, recurrence="every 3 days")

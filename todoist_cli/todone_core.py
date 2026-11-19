@@ -391,8 +391,8 @@ class Todone:
         items = self._items()
         buckets = sorted(capacity)
         result = planner.pack(items, capacity)
-        final = planner.park_overdue_dates(
-            planner.earliest_scheduled_dates(result, buckets), items, today, buckets[-1]
+        final = planner.park_unplaced_dates(
+            planner.earliest_scheduled_dates(result, buckets), items, today, buckets
         )
         self.draft = Draft(
             final_dates=final,

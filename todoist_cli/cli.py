@@ -864,7 +864,7 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
         # needs parking. A parked task shows its old -> new arrow under "At
         # risk" but not under the parking day itself — it has no chunk there,
         # since it was re-dated rather than scheduled.
-        final_dates = planner.park_overdue_dates(final_dates, items, today, buckets[-1])
+        final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets)
 
         _print_schedule(result, buckets, earliest, final_dates, today, color=interactive)
 

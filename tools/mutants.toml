@@ -11,29 +11,35 @@
 # invisible when wrong: boundary comparisons (< vs <=), dropped guard clauses,
 # a default that silently substitutes for a real value.
 
-# --- planner.park_overdue_dates: never leave a due date in the past ----------
+# --- planner.park_unplaced_dates: never leave a due date on a day with no room
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:"
-new = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date >= today:"
-label = "park: > today -> >= today (a task due today with no slot would stay on today)"
+old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
+new = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:"
+label = "park: horizon end -> today (work dated tomorrow with no slot would pile up on tomorrow)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:"
-new = "if item.recurrence is not None or item.due_date is None or item.due_date > today:"
+old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
+new = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date >= buckets[-1]:"
+label = "park: > -> >= horizon end (work dated on the last day would stay there)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
+new = "if item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
 label = "park: drop the pinned guard (would rewrite a timed or @fixed task's date)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:"
-new = "if item.pinned or item.recurrence is not None or item.due_date > today:"
+old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
+new = "if item.pinned or item.recurrence is not None or item.due_date > buckets[-1]:"
 label = "park: drop the None guard"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:"
+old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
 new = "if True:"
 label = "park: skip everything (the whole function becomes a no-op)"
 
@@ -57,21 +63,45 @@ label = "park: always overwrite (clobbers the dates the packer chose)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "parked[item.id] = parking_day if item.deadline is not None else beyond"
-new = "parked[item.id] = today if item.deadline is not None else beyond"
-label = "park: deadline work parked on today instead of the last day of the horizon"
-
-[[mutant]]
-file = "todoist_cli/planner.py"
-old = "parked[item.id] = parking_day if item.deadline is not None else beyond"
-new = "parked[item.id] = parking_day if item.deadline is None else beyond"
+old = "parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)"
+new = "parked[item.id] = beyond if item.deadline is not None else _deadline_parking_day(item.deadline or today, buckets)"
 label = "park: deadline test inverted (deadline work leaves the week, the rest stays)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "parked[item.id] = parking_day if item.deadline is not None else beyond"
-new = "parked[item.id] = parking_day"
-label = "park: everything on the last day (work with no deadline stays in the week)"
+old = "parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)"
+new = "parked[item.id] = beyond"
+label = "park: deadline work leaves the week too"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)"
+new = "parked[item.id] = beyond if item.deadline is None else buckets[-1]"
+label = "park: deadline work always on the last day (lands after a deadline inside the horizon)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    on_time = [d for d in buckets if d <= deadline]"
+new = "    on_time = [d for d in buckets if d < deadline]"
+label = "deadline parking: <= -> < (a deadline on a planned day parks the day before)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    return on_time[-1] if on_time else buckets[0]"
+new = "    return on_time[0] if on_time else buckets[0]"
+label = "deadline parking: first on-time day instead of the last (piles onto today)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    return on_time[-1] if on_time else buckets[0]"
+new = "    return on_time[-1] if on_time else buckets[-1]"
+label = "deadline parking: missed deadline parks on the last day, not the soonest"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    if not buckets:\n        return parked"
+new = "    if False:\n        return parked"
+label = "park: drop the empty-horizon guard (IndexError with no planned days)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
@@ -93,9 +123,9 @@ label = "park: mutate the caller's dict in place"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "final_dates = planner.park_overdue_dates(final_dates, items, today, buckets[-1])"
-new = "final_dates = planner.park_overdue_dates(final_dates, items, today, buckets[0])"
-label = "cmd_plan: parking day buckets[-1] -> buckets[0]"
+old = "final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets)"
+new = "final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets[:1])"
+label = "cmd_plan: parks against only the first day instead of the whole horizon"
 
 # --- todoist_cli._validated_deadline: only canonical YYYY-MM-DD reaches the API
 
@@ -421,7 +451,7 @@ label = "pinning: @Fixed no longer matches"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > today:"
+old = "if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:"
 new = "if item.pinned or item.due_date is None or item.due_date > today:"
 label = "park: overdue recurring tasks parked a week out"
 
