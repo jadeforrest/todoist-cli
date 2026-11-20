@@ -113,7 +113,7 @@ struct SectionTitle: View {
     }
 }
 
-/// Free and planned time for a day. Clicking it edits that day's capacity.
+/// Free and planned time for a day. The "free" button edits that day's capacity.
 struct CapacityHeader: View {
     @EnvironmentObject var model: AppModel
     let column: Column
@@ -124,40 +124,42 @@ struct CapacityHeader: View {
     private var over: Bool { (column.capacityMinutes ?? .max) < column.plannedMinutes }
 
     var body: some View {
-        Button { entry = ""; editing = true } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(title).appFont(.headline)
-                    if column.capacityOverridden {
-                        Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary).help("Capacity edited")
-                    }
-                    Spacer()
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).appFont(.headline)
+                if column.capacityOverridden {
+                    Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary).help("Capacity edited")
                 }
-                HStack(spacing: 4) {
-                    Text("\(Format.minutes(column.capacityMinutes)) free")
-                    Text("·")
-                    Text("\(Format.minutes(column.plannedMinutes)) planned").foregroundStyle(over ? .red : .secondary)
-                }
-                .appFont(.caption).monospacedDigit()
-                LoadBar(free: column.capacityMinutes, planned: column.plannedMinutes)
+                Spacer()
             }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Click to change this day's available time")
-        .popover(isPresented: $editing) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Available time on \(Format.dayLabel(column.date))").appFont(.headline)
-                TextField("e.g. 1h30m, 0", text: $entry).scaledWidth(180).onSubmit(save)
-                HStack {
-                    Button("Reset to calendar") { submit("") }
-                    Spacer()
-                    Button("Set", action: save).keyboardShortcut(.defaultAction)
+            HStack(spacing: 4) {
+                Button { entry = ""; editing = true } label: {
+                    Label("\(Format.minutes(column.capacityMinutes)) free", systemImage: "clock")
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Change this day's available time")
+                .popover(isPresented: $editing) { editor }
+                Text("·")
+                Text("\(Format.minutes(column.plannedMinutes)) planned").foregroundStyle(over ? .red : .secondary)
             }
-            .padding()
-            .appFont(.body)
+            .appFont(.caption).monospacedDigit()
+            LoadBar(free: column.capacityMinutes, planned: column.plannedMinutes)
         }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Available time on \(Format.dayLabel(column.date))").appFont(.headline)
+            TextField("e.g. 1h30m, 0", text: $entry).scaledWidth(180).onSubmit(save)
+            HStack {
+                Button("Reset to calendar") { submit("") }
+                Spacer()
+                Button("Set", action: save).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding()
+        .appFont(.body)
     }
 
     private func save() { submit(entry) }
