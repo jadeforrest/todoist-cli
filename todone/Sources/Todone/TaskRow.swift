@@ -98,7 +98,7 @@ private struct TitleLine: View {
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 StatusIcons(task: task)
-                Text(task.content)
+                Text(Markdown.inline(task.content))
                     .appFont(.body, weight: task.priority <= 2 ? .semibold : .regular)
                     .strikethrough(model.pending.completing.contains(task.id))
                     .foregroundStyle(model.pending.completing.contains(task.id) ? .secondary : .primary)
@@ -338,7 +338,7 @@ struct TimerChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: timer.isLog ? "stopwatch" : "record.circle").foregroundStyle(.red)
-            Text(timer.title).lineLimit(1).frame(maxWidth: 260 * scale, alignment: .leading)
+            Text(Markdown.inline(timer.title)).lineLimit(1).frame(maxWidth: 260 * scale, alignment: .leading)
             Text(Format.elapsed(since: timer.startedAt, now: now)).monospacedDigit().bold()
             Button { pickingColor = true } label: { Image(systemName: "stop.fill").foregroundStyle(.red) }
                 .buttonStyle(.borderless)
@@ -491,7 +491,7 @@ private struct DragPreview: View {
     let task: TaskItem
 
     var body: some View {
-        Text(task.content).padding(6).background(RoundedRectangle(cornerRadius: 6).fill(.background))
+        Text(Markdown.inline(task.content)).padding(6).background(RoundedRectangle(cornerRadius: 6).fill(.background))
     }
 }
 

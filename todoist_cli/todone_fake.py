@@ -153,8 +153,10 @@ def sample_data(today: date) -> FakeClient:
          "due": due(-2), "labels": ["admin"]},
         {"id": "t2", "content": "Review hiring plan draft 1h", "priority": 3, "project_id": "work",
          "due": due(-1), "deadline": {"date": d(1)}, "labels": ["client"]},
-        {"id": "t3", "content": "Write blog post outline 2h", "priority": 2, "project_id": "work",
-         "due": due(0), "labels": ["writing"], "description": "Topic: org design for 30-person teams.",
+        {"id": "t3", "content": "Write **blog post** outline 2h", "priority": 2, "project_id": "work",
+         "due": due(0), "labels": ["writing"], "description": "## Topic\nOrg design for **30-person** teams.\n\n"
+         "- Span of control\n  - when to add a manager\n- [x] Pick the angle\n1. Draft\n2. Edit\n\n"
+         "> Structure follows strategy.\n\n```\nteams = people / 7\n```",
          "note_count": 2},
         {"id": "t4", "content": "Weekly review", "priority": 3, "project_id": "work",
          "due": {"date": d(0), "string": "every mon", "is_recurring": True}, "labels": []},
@@ -172,7 +174,7 @@ def sample_data(today: date) -> FakeClient:
         {"id": "t10", "content": "Read 'Team Topologies' notes", "priority": 1, "project_id": "inbox",
          "labels": []},
         # Subtasks of the blog post, nested two deep, so the app has some to unfold.
-        {"id": "t3a", "content": "Collect three examples", "priority": 3, "project_id": "work",
+        {"id": "t3a", "content": "Collect *three* examples", "priority": 3, "project_id": "work",
          "parent_id": "t3", "child_order": 1, "labels": []},
         {"id": "t3b", "content": "Sketch the structure", "priority": 1, "project_id": "work",
          "parent_id": "t3", "child_order": 2, "labels": ["writing"], "note_count": 1},
@@ -183,7 +185,7 @@ def sample_data(today: date) -> FakeClient:
     ]
     client = FakeClient(tasks, projects, sections, ["admin", "client", "writing", "podcast", "fixed", "atrisk"])
     client.comments["t3"] = [
-        {"id": "c-a", "task_id": "t3", "content": "Pull examples from past client work.",
+        {"id": "c-a", "task_id": "t3", "content": "Pull examples from **past client work**, e.g. the [Acme notes](https://example.com).\n\n- one\n- two",
          "posted_at": f"{d(-3)}T10:00:00Z"},
         {"id": "c-b", "task_id": "t3", "content": "Outline attached.", "posted_at": f"{d(-2)}T09:00:00Z",
          "attachment": {"file_name": "outline.md", "file_type": "text/markdown",

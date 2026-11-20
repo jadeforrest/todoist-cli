@@ -91,7 +91,7 @@ private struct SubtaskRow: View {
                 TitleEditor(id: subtask.id, content: subtask.content, priority: subtask.priority, labels: subtask.labels)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(subtask.content)
+                    Text(Markdown.inline(subtask.content))
                         .strikethrough(completing)
                         .foregroundStyle(completing ? .secondary : .primary)
                         .onTapGesture { model.editingTitleId = subtask.id }
@@ -255,14 +255,51 @@ private struct TokenChip: View {
     }
 }
 
-/// Inline Markdown (links, bold, code) as Todoist descriptions use it.
+/// A description or comment as Markdown: paragraphs, headings, lists, quotes and
+/// code blocks, with inline Markdown (links, bold, code) inside each.
 struct MarkdownText: View {
     let text: String
 
     var body: some View {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let attributed = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-        Text(attributed).textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, block in
+                MarkdownBlockView(block: block)
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
+private struct MarkdownBlockView: View {
+    @Environment(\.textScale) private var scale
+    let block: MarkdownBlock
+
+    var body: some View {
+        switch block {
+        case .paragraph(let text):
+            Text(Markdown.inline(text))
+        case .heading(let level, let text):
+            Text(Markdown.inline(text)).appFont(level <= 2 ? .headline : .body, weight: .bold)
+        case .listItem(let depth, let marker, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(marker).foregroundStyle(.secondary).monospacedDigit()
+                Text(Markdown.inline(text))
+            }
+            .padding(.leading, CGFloat(depth) * 16 * scale)
+        case .quote(let text):
+            Text(Markdown.inline(text))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 8)
+                .overlay(alignment: .leading) { Rectangle().fill(.tertiary).frame(width: 3) }
+        case .code(let text):
+            Text(text)
+                .font(.system(size: TextStyleSize.points(.callout, scale: scale), design: .monospaced))
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+        case .rule:
+            Divider()
+        }
     }
 }
 
