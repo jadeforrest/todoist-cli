@@ -8,6 +8,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             HeaderBar()
+            TimerRibbon()
             if model.snapshot?.planning == true { PlanningBanner() }
             MessageBanners()
             Divider()
@@ -102,8 +103,8 @@ struct HeaderBar: View {
                 Stat(label: "scheduled", value: Format.minutes(today.plannedMinutes),
                      warn: (today.capacityMinutes ?? .max) < today.plannedMinutes)
             }
-            TimersStrip()
             Spacer()
+            NewTaskButton()
             LogButton()
             if model.fakeMode { Text("SAMPLE DATA").appFont(.caption, weight: .bold).foregroundStyle(.orange) }
             if model.busy { ProgressView().controlSize(.small) }

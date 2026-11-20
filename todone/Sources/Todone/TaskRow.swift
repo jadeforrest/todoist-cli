@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TodoneCore
 
@@ -305,23 +306,31 @@ struct ColorPicker: View {
     }
 }
 
-struct TimersStrip: View {
+/// Running timers in a band under the header, wrapping onto more lines when
+/// several run, each counting up every second.
+struct TimerRibbon: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         if let timers = model.snapshot?.timers, !timers.isEmpty {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                HStack(spacing: 8) {
+                FlowRow(spacing: 8) {
                     ForEach(timers) { TimerChip(timer: $0, now: context.date) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color.green.opacity(0.08))
+            .overlay(alignment: .top) { Divider() }
         }
     }
 }
 
-/// A running timer in the header: elapsed time and a stop button that logs it.
+/// A running timer in the ribbon: elapsed time and a stop button that logs it.
 struct TimerChip: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.textScale) private var scale
     let timer: RunningTimer
     let now: Date
     @State private var pickingColor = false
@@ -329,15 +338,15 @@ struct TimerChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: timer.isLog ? "stopwatch" : "record.circle").foregroundStyle(.red)
-            Text(timer.title).lineLimit(1).frame(maxWidth: 160)
-            Text(Format.elapsed(since: timer.startedAt, now: now)).monospacedDigit()
+            Text(timer.title).lineLimit(1).frame(maxWidth: 260 * scale, alignment: .leading)
+            Text(Format.elapsed(since: timer.startedAt, now: now)).monospacedDigit().bold()
             Button { pickingColor = true } label: { Image(systemName: "stop.fill").foregroundStyle(.red) }
                 .buttonStyle(.borderless)
                 .help("Stop and log to the calendar")
         }
-        .appFont(.caption)
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(Capsule().fill(.green.opacity(0.15)))
+        .appFont(.callout)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Capsule().fill(.green.opacity(0.18)))
         .contextMenu {
             Button("Discard without logging") { Task { await model.discardTimer(timer.taskId) } }
         }
@@ -350,20 +359,22 @@ struct TimerChip: View {
     }
 }
 
-/// Start timing work that has no task, like `todoist log`.
+/// Start timing work that has no task, like `todoist log`. ⌘L opens it with
+/// the cursor in the first field.
 struct LogButton: View {
     @EnvironmentObject var model: AppModel
-    @State private var open = false
     @State private var title = ""
     @State private var notes = ""
+    @FocusState private var titleFocused: Bool
 
     var body: some View {
-        Button { open = true } label: { Label("Log", systemImage: "stopwatch") }
-            .help("Time something that isn't a task, then log it to the calendar")
-            .popover(isPresented: $open) {
+        Button { model.loggingTime = true } label: { Label("Log", systemImage: "stopwatch") }
+            .help("Time something that isn't a task, then log it to the calendar (⌘L)")
+            .popover(isPresented: $model.loggingTime) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("What are you working on?").appFont(.headline)
                     TextField("e.g. Acme call", text: $title).scaledWidth(260).onSubmit(start)
+                        .focused($titleFocused)
                     TextField("Notes for the calendar event (optional)", text: $notes).scaledWidth(260)
                     HStack {
                         Spacer()
@@ -373,15 +384,106 @@ struct LogButton: View {
                 }
                 .padding()
                 .appFont(.body)
+                .focusOnAppear($titleFocused)
             }
     }
 
     private func start() {
-        open = false
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.loggingTime = false
         let (what, extra) = (title, notes)
         title = ""
         notes = ""
         Task { await model.startLog(what, extra) }
+    }
+}
+
+/// Add a task with Todoist's quick-add syntax (⌘N). With no #Project it goes
+/// to the Inbox, and with no date phrase it has no date, as in Todoist.
+struct NewTaskButton: View {
+    @EnvironmentObject var model: AppModel
+    @State private var text = ""
+    @State private var keepDate = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    private var parsed: QuickAdd {
+        QuickAdd.parse(text, projects: model.snapshot?.projects ?? [], keepDateAsText: keepDate)
+    }
+
+    var body: some View {
+        Button { model.addingTask = true } label: { Label("Add", systemImage: "plus") }
+            .help("Add a task (⌘N)")
+            .popover(isPresented: $model.addingTask) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("New task").appFont(.headline)
+                    TextField("e.g. Call Tom tomorrow p2 @phone #Home", text: $text)
+                        .scaledWidth(340)
+                        .focused($focused)
+                        .onSubmit(save)
+                    FlowRow { QuickAddChips(tokens: parsed.tokens, keepDate: $keepDate) }
+                        .appFont(.caption)
+                    if let error { Text(error).foregroundStyle(.red).appFont(.caption) }
+                    HStack {
+                        Text("Inbox unless you add #Project").appFont(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Add", action: save).keyboardShortcut(.defaultAction)
+                            .disabled(parsed.content.isEmpty)
+                    }
+                }
+                .padding()
+                .appFont(.body)
+                .focusOnAppear($focused)
+                .onChange(of: text) { _, _ in error = nil }
+            }
+    }
+
+    private func save() {
+        let result = parsed
+        do {
+            let changes = try result.newTask()
+            model.addingTask = false
+            text = ""
+            keepDate = false
+            Task { await model.addTask(changes, title: result.content) }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+extension View {
+    /// Put the cursor in a popover's field as soon as it opens, even when a
+    /// menu shortcut opened it. SwiftUI focus alone is set before the popover's
+    /// window is key, so the field never gets it; this also asks AppKit directly.
+    func focusOnAppear(_ focus: FocusState<Bool>.Binding) -> some View {
+        background(FirstFieldFocuser())
+            .onAppear { DispatchQueue.main.async { focus.wrappedValue = true } }
+    }
+}
+
+/// Once in a window, makes that window key and its first editable text field
+/// the first responder.
+private struct FirstFieldFocuser: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { FocusingView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class FocusingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.focusFirstField() }
+        }
+
+        private func focusFirstField() {
+            guard let window, let field = window.contentView.flatMap(Self.firstField) else { return }
+            window.makeKey()
+            window.makeFirstResponder(field)
+        }
+
+        static func firstField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(firstField).first
+        }
     }
 }
 

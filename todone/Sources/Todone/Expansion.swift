@@ -161,10 +161,7 @@ struct TitleEditor: View {
                 .onSubmit(save)
                 .onExitCommand { model.editingTitleId = nil }
             HStack(spacing: 6) {
-                ForEach(Array(parsed.tokens.enumerated()), id: \.offset) { _, token in TokenChip(token: token) }
-                if keepDate {
-                    Button("Read dates again") { keepDate = false }.buttonStyle(.link)
-                }
+                QuickAddChips(tokens: parsed.tokens, keepDate: $keepDate)
                 Spacer()
                 Button("Cancel") { model.editingTitleId = nil }
                 Button("Save", action: save).buttonStyle(.borderedProminent).controlSize(.small)
@@ -177,7 +174,6 @@ struct TitleEditor: View {
             focused = true
         }
         .onChange(of: text) { _, _ in error = nil }
-        .environment(\.keepDate, $keepDate)
     }
 
     private func save() {
@@ -187,6 +183,21 @@ struct TitleEditor: View {
             Task { await model.saveTitle(id, result, changes: changes, labels: labels) }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// The quick-add tokens found so far, and a way back after the date chip was
+/// clicked to keep the phrase as text.
+struct QuickAddChips: View {
+    let tokens: [QuickAdd.Token]
+    @Binding var keepDate: Bool
+
+    var body: some View {
+        ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in TokenChip(token: token) }
+            .environment(\.keepDate, $keepDate)
+        if keepDate {
+            Button("Read dates again") { keepDate = false }.buttonStyle(.link)
         }
     }
 }

@@ -99,6 +99,12 @@ public struct QuickAdd: Equatable {
         return out
     }
 
+    /// The fields for the helper's `add_task`: everything typed, measured
+    /// against a blank P4 task with no labels.
+    public func newTask() throws -> [String: Any] {
+        try changes(content: "", priority: 4, labels: [])
+    }
+
     /// The labels the task has once these changes are written.
     public func mergedLabels(_ currentLabels: [String]) -> [String] {
         currentLabels + labels.filter { new in

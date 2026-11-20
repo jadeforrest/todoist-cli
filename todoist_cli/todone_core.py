@@ -437,6 +437,16 @@ class Todone:
 
     # -- task actions ----------------------------------------------------
 
+    def add_task(self, changes: dict) -> dict:
+        """Create a task from the quick-add popup's fields (the same keys
+        quick_update takes). With no #Project it goes to the Inbox; with no due
+        phrase it has no date, as Todoist's own quick add does."""
+        content = " ".join(str(changes.get("content") or "").split())
+        if not content:
+            raise TodoneError("give the task a title")
+        self.services.client.create_task(content, **_create_kwargs(changes))
+        return self.refresh()
+
     def complete(self, task_id: str) -> dict:
         if task_id in self.timers:
             raise TodoneError("stop the timer before completing this task")
@@ -747,6 +757,23 @@ def _update_kwargs(task: dict, changes: dict) -> dict:
         _deadline_kwargs(kwargs, changes["deadline"])
     if "size_minutes" in changes:
         _size_kwargs(kwargs, task, int(changes["size_minutes"]))
+    return kwargs
+
+
+def _create_kwargs(changes: dict) -> dict:
+    """Translate quick-add fields into create_task keyword arguments; empty
+    or cleared fields are left out, so Todoist's defaults apply."""
+    kwargs: dict = {}
+    if changes.get("priority"):
+        kwargs["priority"] = 5 - int(changes["priority"])
+    if changes.get("labels"):
+        kwargs["labels"] = list(changes["labels"])
+    if changes.get("project_id"):
+        kwargs["project_id"] = changes["project_id"]
+    if (changes.get("due_string") or "").strip():
+        kwargs["due_string"] = changes["due_string"].strip()
+    if changes.get("deadline"):
+        kwargs["deadline_date"] = _parse_date(changes["deadline"]).isoformat()
     return kwargs
 
 

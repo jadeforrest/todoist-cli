@@ -25,7 +25,7 @@ from .todone_core import Services, Todone, TodoneError
 METHODS = {
     "refresh", "snapshot", "set_capacity", "move", "propose_plan", "cancel_plan", "confirm_plan",
     "complete", "toggle_fixed", "start", "start_log", "stop", "discard_timer", "details", "update_details",
-    "add_comment", "edit_comment", "colors", "quick_update",
+    "add_comment", "edit_comment", "colors", "quick_update", "add_task",
 }
 
 

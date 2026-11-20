@@ -65,10 +65,20 @@ same logic as the `todoist` CLI.
   title; `1`–`4` set the priority; Esc folds, then clears the selection. Keys
   pass through while typing, in sheets and popovers, and with ⌘/⌃/⌥.
 
+## Adding tasks
+
+- **Add** (header, or ⌘N) opens a popover with the cursor in a quick-add field:
+  the same syntax and chips as editing a title in place. With no `#Project` the
+  task goes to the Inbox; with no date phrase it has no date, as in Todoist.
+  Written with the helper's `add_task`.
+
 ## Timers
 
-- **Log** (header) times work with no task, like `todoist log`: type what it is
-  (and optional notes for the event), then stop it from its chip in the header.
+- **Log** (header, or ⌘L) times work with no task, like `todoist log`: the
+  popover opens with the cursor in the title, so ⌘L then typing starts one.
+  Type what it is (and optional notes for the event), then stop it from its chip.
+- Running timers show in a ribbon under the header, one chip each counting up
+  every second, wrapping onto more lines when several run.
 - Several can run at once. Stop asks for a Google Calendar event color, then
   writes the event like `todoist start` does. Completing a running task stops it
   first. Each running timer shows in the header with a stop button; right-click
@@ -143,4 +153,4 @@ open -n todone/Todone.app --args --fake --planner   # sample data, planner open,
 open todone/Todone.app                   # real data (same config as the CLI: ~/.config/todoist-cli; gog for the calendar)
 ```
 
-Shortcuts: j/k select, Return unfold, e edit title, 1–4 priority, Esc back out, ⌘R refresh, ⌘P planner, ⇧⌘P plan, ⌘↩ confirm plan, ⌘+/⌘−/⌘0 text size.
+Shortcuts: ⌘N new task, ⌘L log time, j/k select, Return unfold, e edit title, 1–4 priority, Esc back out, ⌘R refresh, ⌘P planner, ⇧⌘P plan, ⌘↩ confirm plan, ⌘+/⌘−/⌘0 text size.

@@ -127,6 +127,19 @@ final class QuickAddTests: XCTestCase {
         XCTAssertEqual(parse("x @new @A").mergedLabels(["a"]), ["a", "new"])
     }
 
+    func testNewTask() throws {
+        let fields = try parse("Call Tom p2 @phone #Home tomorrow {fri}").newTask()
+        XCTAssertEqual(Set(fields.keys), ["content", "priority", "labels", "project_id", "section_id",
+                                          "due_string", "deadline"])
+        XCTAssertEqual(fields["content"] as? String, "Call Tom")
+        XCTAssertEqual(fields["priority"] as? Int, 2)
+        XCTAssertEqual(fields["labels"] as? [String], ["phone"])
+        XCTAssertEqual(fields["project_id"] as? String, "home")
+        let plain = try parse("Call Ana p4").newTask()
+        XCTAssertEqual(Set(plain.keys), ["content"])  // P4 is the default, so it isn't sent
+        XCTAssertThrowsError(try parse("p1 @x").newTask())
+    }
+
     func testChangesRefusals() {
         XCTAssertThrowsError(try parse("p1").changes(content: "x", priority: 4, labels: [])) {
             XCTAssertEqual($0 as? QuickAdd.ParseError, .emptyTitle)

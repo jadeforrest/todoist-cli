@@ -72,6 +72,16 @@ class FakeClient:
         self.closed.append(task_id)
         del self.tasks[task_id]
 
+    def create_task(self, content: str, *, description=None, project_id=None, labels=None,
+                    due_string=None, deadline_date=None, priority=None) -> dict:
+        inbox = next((p["id"] for p in self.projects if p.get("inbox_project")), None)
+        task = {"id": f"n{next(self._ids)}", "content": content, "description": description or "",
+                "project_id": project_id or inbox, "section_id": None, "parent_id": None,
+                "labels": list(labels or []), "priority": priority or 1, "due": None, "deadline": None}
+        self._update_dates(task, {"due_string": due_string, "deadline_date": deadline_date})
+        self.tasks[task["id"]] = task
+        return copy.deepcopy(task)
+
     def move_task(self, task_id: str, *, project_id=None, section_id=None, parent_id=None) -> dict:
         task = self._get_task(task_id)
         if section_id is not None:

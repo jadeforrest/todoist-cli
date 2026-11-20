@@ -796,6 +796,54 @@ class TestLogTimers:
         assert out["result"]["timers"][0]["title"] == "x"
 
 
+class TestAddTask:
+    def test_plain_title_goes_to_the_inbox_undated(self):
+        app = make_app()
+        app.refresh()
+        snap = app.add_task({"content": "  Call   Tom "})
+        new = [t for t in snap["inbox"] if t["content"] == "Call Tom"]
+        assert len(new) == 1 and new[0]["due_date"] is None and new[0]["priority"] == 4
+
+    def test_quick_add_fields_are_written(self):
+        client = MagicMock(wraps=todone_fake.sample_data(MONDAY))
+        app = make_app(client=client)
+        app.refresh()
+        app.add_task({"content": "Send invoice", "priority": 1, "labels": ["admin"], "project_id": "work",
+                      "section_id": None, "due_string": " tomorrow ", "deadline": "2026-11-20"})
+        client.create_task.assert_called_once_with(
+            "Send invoice", priority=4, labels=["admin"], project_id="work",
+            due_string="tomorrow", deadline_date="2026-11-20")
+
+    def test_cleared_and_empty_fields_are_left_out(self):
+        assert todone_core._create_kwargs(
+            {"content": "x", "deadline": None, "labels": [], "due_string": "  ", "priority": None}) == {}
+
+    @pytest.mark.parametrize("content", ["", "   ", None])
+    def test_blank_title_refused(self, content):
+        app = make_app()
+        app.refresh()
+        with pytest.raises(TodoneError):
+            app.add_task({"content": content})
+
+    def test_bad_deadline_refused(self):
+        app = make_app()
+        app.refresh()
+        with pytest.raises(TodoneError):
+            app.add_task({"content": "x", "deadline": "soonish"})
+
+    @given(st.integers(min_value=1, max_value=4))
+    def test_priority_maps_to_todoist_scale(self, p):
+        # The app's P1 is Todoist's 4, as in quick_update.
+        assert todone_core._create_kwargs({"priority": p})["priority"] == \
+            todone_core._update_kwargs({}, {"priority": p})["priority"]
+
+    def test_server_exposes_add_task(self):
+        app = make_app()
+        app.refresh()
+        out = todone_server.handle(app, {"id": 1, "method": "add_task", "params": {"changes": {"content": "x"}}})
+        assert any(t["content"] == "x" for t in out["result"]["inbox"])
+
+
 # ---------------------------------------------------------------------------
 # Multi-day tasks
 # ---------------------------------------------------------------------------

@@ -18,6 +18,15 @@ struct TodoneApp: App {
                 }
         }
         .commands {
+            // Replaces New Window: Todone is one window.
+            CommandGroup(replacing: .newItem) {
+                Button("New Task…") { model.addingTask = true }
+                    .keyboardShortcut("n")
+                    .disabled(model.detailsTaskId != nil)
+                Button("Log Time…") { model.loggingTime = true }
+                    .keyboardShortcut("l")
+                    .disabled(model.detailsTaskId != nil)
+            }
             CommandGroup(after: .toolbar) {
                 Picker("Text Size", selection: $model.textSize) {
                     ForEach(TextSize.allCases, id: \.self) { Text($0.label).tag($0) }

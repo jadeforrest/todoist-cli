@@ -23,6 +23,9 @@ final class AppModel: ObservableObject {
     @Published var editingTitleId: String?
     /// Comments fetched when a card unfolds.
     @Published var comments: [String: [Comment]] = [:]
+    /// The New Task (⌘N) and Log (⌘L) popovers in the header.
+    @Published var addingTask = false
+    @Published var loggingTime = false
     /// Chosen from the View menu; remembered between launches.
     @Published var textSize = TextSize(stored: UserDefaults.standard.string(forKey: "textSize")) {
         didSet { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") }
@@ -184,6 +187,12 @@ final class AppModel: ObservableObject {
         guard !changes.isEmpty else { return }
         let edit = TaskEdit(content: parsed.content, priority: parsed.priority, labels: parsed.mergedLabels(current))
         await optimistic(taskId, edit, "quick_update", ["task_id": taskId, "changes": changes])
+    }
+
+    /// Create a task from the New Task popover; it shows once Todoist answers.
+    func addTask(_ changes: [String: Any], title: String) async {
+        await run("add_task", ["changes": changes])
+        if errorMessage == nil { notice = "Added “\(title)”." }
     }
 
     func findTask(_ taskId: String) -> TaskItem? {
