@@ -299,6 +299,7 @@ class TodoistClient:
         due_string: Optional[str] = None,
         deadline_date: Optional[str] = None,
         priority: Optional[int] = None,
+        duration_minutes: Optional[int] = None,
     ) -> dict:
         """Create a new task and return the created task object.
 
@@ -313,6 +314,8 @@ class TodoistClient:
                 by. Distinct from the due date: due is the plan, deadline is the
                 commitment. The API takes no natural-language form here.
             priority: 1 (normal) to 4 (urgent).
+            duration_minutes: Native task duration (the time estimate), in
+                minutes. The API accepts it without a due date.
         """
         payload: dict = {"content": content}
         if description is not None:
@@ -327,6 +330,9 @@ class TodoistClient:
             payload["deadline_date"] = deadline_date
         if priority is not None:
             payload["priority"] = priority
+        if duration_minutes is not None:
+            payload["duration"] = duration_minutes
+            payload["duration_unit"] = "minute"
 
         return self._post_json("/tasks", payload)
 

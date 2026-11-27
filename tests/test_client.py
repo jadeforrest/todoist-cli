@@ -781,6 +781,19 @@ class TestCreateTask:
         assert "due_string" not in payload
         assert "deadline_date" not in payload
         assert "priority" not in payload
+        assert "duration" not in payload
+        assert "duration_unit" not in payload
+
+    def test_sends_duration_in_minutes(self):
+        mock_session = MagicMock()
+        mock_session.post.return_value = make_mock_response(CREATED_TASK)
+        client = TodoistClient("test-token", session=mock_session)
+
+        client.create_task("Reply to Sam", duration_minutes=15)
+
+        _, kwargs = mock_session.post.call_args
+        assert kwargs["json"]["duration"] == 15
+        assert kwargs["json"]["duration_unit"] == "minute"
 
     def test_sends_description_when_provided(self):
         mock_session = MagicMock()

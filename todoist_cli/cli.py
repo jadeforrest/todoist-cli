@@ -101,11 +101,31 @@ def _validated_deadline(raw: str | None) -> str | None:
     return raw
 
 
+def _validated_duration(raw: str | None) -> int | None:
+    """Parse --duration ("15m", "1h", "1h30m") into minutes; exit 1 if unusable."""
+    if raw is None:
+        return None
+    from todoist_cli.planner import parse_minutes
+
+    try:
+        minutes = parse_minutes(raw)
+    except ValueError:
+        minutes = 0
+    if minutes <= 0:
+        print(
+            f"ERROR: --duration must be a positive length like 15m, 1h or 1h30m, got {raw!r}.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return minutes
+
+
 def cmd_create(args: argparse.Namespace) -> None:
     labels = [l.strip() for l in args.labels.split(",")] if args.labels else None
     # User-facing priority: 1=highest. API priority: 4=highest. Convert here.
     api_priority = (5 - args.priority) if args.priority is not None else None
     deadline = _validated_deadline(args.deadline)
+    duration = _validated_duration(args.duration)
 
     client = _get_client()
     try:
@@ -117,6 +137,7 @@ def cmd_create(args: argparse.Namespace) -> None:
             due_string=args.due,
             deadline_date=deadline,
             priority=api_priority,
+            duration_minutes=duration,
         )
     except TodoistAPIError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -132,6 +153,8 @@ def cmd_create(args: argparse.Namespace) -> None:
         print(f"  Due:      {task['due'].get('string', task['due'].get('date', ''))}")
     if task.get("deadline"):
         print(f"  Deadline: {task['deadline'].get('date', '')}")
+    if (task.get("duration") or {}).get("amount"):
+        print(f"  Duration: {task['duration']['amount']} {task['duration'].get('unit', 'minute')}")
     print(f"  URL:      {task.get('url', 'n/a')}")
 
 
@@ -1027,6 +1050,10 @@ def main() -> None:
         type=int,
         choices=[1, 2, 3, 4],
         help="Priority: 1=highest/urgent, 4=lowest/normal",
+    )
+    p_create.add_argument(
+        "--duration",
+        help="Time estimate, stored as the task's native duration, e.g. 15m, 1h, 1h30m",
     )
 
     # --- list ---

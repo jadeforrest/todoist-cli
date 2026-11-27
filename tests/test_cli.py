@@ -72,6 +72,7 @@ class TestCreate:
             due_string=None,
             deadline_date=None,
             priority=None,
+            duration_minutes=None,
         )
         captured = capsys.readouterr()
         assert "task-100" in captured.out
@@ -168,6 +169,41 @@ class TestCreate:
                     cli.main()
                 instance.create_task.assert_not_called()
         assert exc_info.value.code == 1
+
+    @pytest.mark.parametrize("raw,minutes", [("5m", 5), ("15m", 15), ("1h", 60), ("2h", 120), ("1h30m", 90), ("1H", 60)])
+    def test_create_duration_passes_minutes(self, raw, minutes, capsys):
+        with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
+            with patch("todoist_cli.cli.TodoistClient") as MockClient:
+                instance = MockClient.return_value
+                instance.create_task.return_value = {
+                    **CREATED_TASK, "duration": {"amount": minutes, "unit": "minute"},
+                }
+                sys.argv = ["todoist", "create", "Reply to Sam", "--duration", raw]
+                cli.main()
+
+        _, kwargs = instance.create_task.call_args
+        assert kwargs["duration_minutes"] == minutes
+        assert f"Duration: {minutes} minute" in capsys.readouterr().out
+
+    def test_create_without_duration_prints_no_duration_line(self, capsys):
+        with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
+            with patch("todoist_cli.cli.TodoistClient") as MockClient:
+                MockClient.return_value.create_task.return_value = CREATED_TASK
+                sys.argv = ["todoist", "create", "Buy milk"]
+                cli.main()
+        assert "Duration:" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize("bad", ["0", "0m", "0h0m", "15", "15 min", "half an hour", "-5m", "m", ""])
+    def test_create_rejects_bad_duration(self, bad, capsys):
+        with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
+            with patch("todoist_cli.cli.TodoistClient") as MockClient:
+                instance = MockClient.return_value
+                sys.argv = ["todoist", "create", "Ship it", "--duration", bad]
+                with pytest.raises(SystemExit) as exc_info:
+                    cli.main()
+                instance.create_task.assert_not_called()
+        assert exc_info.value.code == 1
+        assert "--duration" in capsys.readouterr().err
 
     def test_create_api_error_exits_1(self, capsys):
         from todoist_cli.client import TodoistAPIError
@@ -2686,3 +2722,30 @@ class TestComment:
         with pytest.raises(SystemExit) as exc_info:
             _run_cli(["comment", "nope", "x"], setup)
         assert exc_info.value.code == 1
+
+
+# ---------------------------------------------------------------------------
+# --duration property: any positive h/m spelling reaches the API as total minutes
+# ---------------------------------------------------------------------------
+
+from hypothesis import given, strategies as st
+
+
+@given(hours=st.integers(0, 30), mins=st.integers(0, 600))
+def test_validated_duration_matches_reference(hours, mins):
+    parts = (f"{hours}h" if hours else "") + (f"{mins}m" if mins else "")
+    total = hours * 60 + mins
+    if total == 0:
+        return
+    assert cli._validated_duration(parts) == total
+
+
+@given(st.text(max_size=12))
+def test_validated_duration_never_crashes(raw):
+    """Arbitrary input yields a positive int or exits 1 — never another exception."""
+    try:
+        result = cli._validated_duration(raw)
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        assert isinstance(result, int) and result > 0
