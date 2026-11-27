@@ -149,8 +149,8 @@ label = "deadline: drop the rejection entirely (garbage would reach the API)"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "            deadline_date=deadline,\n            priority=api_priority,\n        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Created task: {task['id']}\")"
-new = "            deadline_date=None,\n            priority=api_priority,\n        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Created task: {task['id']}\")"
+old = "            deadline_date=deadline,\n            priority=api_priority,\n            duration_minutes=duration,\n"
+new = "            deadline_date=None,\n            priority=api_priority,\n            duration_minutes=duration,\n"
 label = "create: silently drop the deadline (task created with no commitment date)"
 
 [[mutant]]
@@ -169,20 +169,14 @@ label = "update: deadline no longer counts as a field (--deadline alone would be
 
 [[mutant]]
 file = "todoist_cli/client.py"
-old = """        if deadline_date is not None:
-            payload["deadline_date"] = deadline_date
+old = """            payload["deadline_date"] = deadline_date
         if priority is not None:
             payload["priority"] = priority
-
-        try:
-            resp = self._session.post(f"{self.BASE_URL}/tasks", json=payload)"""
-new = """        if deadline_date is not None:
-            payload["due_date"] = deadline_date
+        if duration_minutes is not None:"""
+new = """            payload["due_date"] = deadline_date
         if priority is not None:
             payload["priority"] = priority
-
-        try:
-            resp = self._session.post(f"{self.BASE_URL}/tasks", json=payload)"""
+        if duration_minutes is not None:"""
 label = "create_task: send the deadline as due_date (wrong field, silently)"
 
 # --- gog error diagnosis + the offered reauth -------------------------------
@@ -231,8 +225,8 @@ label = "reauth: capture the OAuth flow's output (hides the consent URL, times o
 
 [[mutant]]
 file = "todoist_cli/tracker.py"
-old = "    return result.returncode == 0"
-new = "    return True"
+old = "        print(\"\\nRe-authentication cancelled.\", file=sys.stderr)\n        return False\n    return result.returncode == 0"
+new = "        print(\"\\nRe-authentication cancelled.\", file=sys.stderr)\n        return False\n    return True"
 label = "reauth: treat a failed reauth as success"
 
 [[mutant]]
@@ -527,8 +521,8 @@ label = "ported POST: an empty payload is sent with no JSON body"
 
 [[mutant]]
 file = "todoist_cli/client.py"
-old = "            payload[\"duration_unit\"] = \"minute\""
-new = "            payload[\"duration_unit\"] = \"day\""
+old = "            payload[\"duration_unit\"] = \"minute\"\n        if clear_deadline:"
+new = "            payload[\"duration_unit\"] = \"day\"\n        if clear_deadline:"
 label = "ported update_task: duration unit"
 
 [[mutant]]
@@ -655,3 +649,53 @@ old = '''        self._write_changes(task_id, changes)
         return self.refresh()'''
 new = '''        return self.refresh()'''
 label = "quick_update: forget to write the change"
+
+# --- cli._validated_duration / create_task: --duration reaches the API as positive minutes
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "    if minutes <= 0:\n        print(\n            f\"ERROR: --duration"
+new = "    if minutes < 0:\n        print(\n            f\"ERROR: --duration"
+label = "duration: <= 0 -> < 0 (a zero duration would reach the API and 400)"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "    except ValueError:\n        minutes = 0\n"
+new = "    except ValueError:\n        minutes = 15\n"
+label = "duration: unparseable input silently becomes 15m instead of an error"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "    duration = _validated_duration(args.duration)\n"
+new = "    duration = None\n"
+label = "duration: create drops --duration on the floor"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "            duration_minutes=duration,\n        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Created task"
+new = "        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Created task"
+label = "duration: create_task call omits duration_minutes"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "    if (task.get(\"duration\") or {}).get(\"amount\"):\n        print(f\"  Duration:"
+new = "    if True:\n        print(f\"  Duration:"
+label = "duration: output prints a Duration line for tasks without one (would KeyError)"
+
+[[mutant]]
+file = "todoist_cli/client.py"
+old = "        if duration_minutes is not None:\n            payload[\"duration\"] = duration_minutes\n            payload[\"duration_unit\"] = \"minute\"\n\n        return self._post_json(\"/tasks\", payload)"
+new = "        if duration_minutes is not None:\n            payload[\"duration\"] = duration_minutes\n\n        return self._post_json(\"/tasks\", payload)"
+label = "duration: create payload omits duration_unit (API requires it)"
+
+[[mutant]]
+file = "todoist_cli/client.py"
+old = "        if duration_minutes is not None:\n            payload[\"duration\"] = duration_minutes\n            payload[\"duration_unit\"] = \"minute\"\n\n        return self._post_json(\"/tasks\", payload)"
+new = "        payload[\"duration\"] = duration_minutes\n        payload[\"duration_unit\"] = \"minute\"\n\n        return self._post_json(\"/tasks\", payload)"
+label = "duration: create payload always sends duration, even None"
+
+[[mutant]]
+file = "todoist_cli/client.py"
+old = "            payload[\"duration_unit\"] = \"minute\"\n\n        return self._post_json(\"/tasks\", payload)"
+new = "            payload[\"duration_unit\"] = \"day\"\n\n        return self._post_json(\"/tasks\", payload)"
+label = "duration: create payload unit minute -> day"
