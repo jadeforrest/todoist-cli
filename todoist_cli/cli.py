@@ -929,9 +929,9 @@ def cmd_plan(args: argparse.Namespace) -> None:
 
     now = datetime.now(config.timezone)
     today = now.date()
-    buckets = planner.weekday_buckets(today, config.horizon_days)
+    buckets = planner.plan_buckets(today, config)
     if not buckets:
-        print("ERROR: no weekdays in the planning horizon.", file=sys.stderr)
+        print("ERROR: no days in the planning horizon.", file=sys.stderr)
         sys.exit(1)
 
     window_start = datetime.combine(buckets[0], time.min, config.timezone)

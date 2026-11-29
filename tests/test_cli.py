@@ -1254,6 +1254,9 @@ class _FixedDateTime(datetime):
 
 # Tue Jul 28 -> Wed 29, Thu 30, Fri 31, Mon Aug 3, Tue Aug 4.
 PLAN_BUCKETS = planner.weekday_buckets(PLAN_FIXED_NOW.date(), 7)
+# Every day `plan` lists with the default config: weekends are planned too,
+# for @personal work.
+PLAN_DAYS = [PLAN_FIXED_NOW.date() + timedelta(days=n) for n in range(8)]
 
 
 def _interactive():
@@ -1614,6 +1617,32 @@ class TestPlan:
         # Reported only. Dates and labels both go through update_task, so no
         # call at all proves it was neither re-dated nor tagged at-risk.
         instance.update_task.assert_not_called()
+
+    def test_personal_weekend_task_is_planned_on_its_weekend_day(self, tmp_path, capsys):
+        # Same Saturday as above, but @personal: weekends hold personal work,
+        # so it lands on Saturday instead of under "Not planned".
+        stdin_p, stdout_p = _interactive()
+        chore = _plan_task(
+            "sat", "Saturday chore", priority=1, due_date="2026-08-01",
+            is_recurring=True, project_id="inbox-1", labels=["Personal"],
+        )
+        with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
+            with patch("todoist_cli.cli.TodoistClient") as MockClient, \
+                 patch("todoist_cli.cli.tracker.gog_auth_ok", return_value=True), \
+                 patch("todoist_cli.cli.tracker.fetch_busy", return_value=[]), \
+                 patch("todoist_cli.cli.datetime", _FixedDateTime), \
+                 patch("todoist_cli.cli._PLAN_LOG_DIR", tmp_path), \
+                 patch("builtins.input", side_effect=["", "y"]), \
+                 stdin_p, stdout_p:
+                _plan_client(MockClient, tasks=[chore])
+                sys.argv = ["todoist", "plan", "--config", str(tmp_path / "nope.toml")]
+                cli.main()
+
+        out = capsys.readouterr().out
+        assert "Sat Aug 01: 1h" in out
+        saturday = out.split("Saturday, August 1:", 1)[1].split("Sunday, August 2:", 1)[0]
+        assert "Saturday chore" in saturday
+        assert "Not planned" not in out
 
     def test_pinned_task_past_the_horizon_is_reported_with_its_reason(self, tmp_path, capsys):
         stdin_p, stdout_p = _interactive()
@@ -1989,7 +2018,7 @@ class TestPlan:
                 sys.argv = ["todoist", "plan", "--config", str(tmp_path / "nope.toml")]
                 cli.main()
         out = capsys.readouterr().out
-        assert out.count("(nothing scheduled)") == len(PLAN_BUCKETS) - 1
+        assert out.count("(nothing scheduled)") == len(PLAN_DAYS) - 1
 
     def test_unscheduled_summary_counts_by_priority(self, capsys, tmp_path):
         stdin_p, stdout_p = _interactive()
@@ -2435,7 +2464,7 @@ class TestPlanExitPaths:
     def test_horizon_with_no_weekdays_exits_1(self, capsys, tmp_path):
         # A zero-day horizon starting on a Saturday leaves no weekday buckets.
         config = tmp_path / "plan.toml"
-        config.write_text("horizon_days = 0\n")
+        config.write_text("horizon_days = 0\nweekend_personal_minutes = 0\n")
         saturday_now = datetime(2026, 8, 1, 8, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
 
         class _SaturdayNow(datetime):
@@ -2453,7 +2482,7 @@ class TestPlanExitPaths:
                 with pytest.raises(SystemExit) as exc:
                     cli.main()
         assert exc.value.code == 1
-        assert "no weekdays" in capsys.readouterr().err
+        assert "no days in the planning horizon" in capsys.readouterr().err
         MockClient.return_value.get_all_open_tasks.assert_not_called()
 
     def test_task_fetch_error_exits_1(self, capsys, tmp_path):

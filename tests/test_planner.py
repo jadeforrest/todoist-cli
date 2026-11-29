@@ -1856,3 +1856,191 @@ class TestWithSizeHint:
 
     def test_appends_to_empty_title(self):
         assert planner.with_size_hint("", 30) == "[30m]"
+
+
+# ---------------------------------------------------------------------------
+# Weekends: room for @personal work only
+# ---------------------------------------------------------------------------
+
+SAT, SUN, MON = date(2026, 8, 1), date(2026, 8, 2), date(2026, 8, 3)
+FRI = date(2026, 7, 31)
+
+
+def personal(id, **kw):
+    it = item(id, **kw)
+    it.personal = True
+    return it
+
+
+class TestWeekendConfig:
+    def test_defaults_to_one_hour(self, tmp_path):
+        assert planner.load_config(tmp_path / "missing.toml").weekend_personal_minutes == 60
+
+    def test_toml_overrides_it(self, tmp_path):
+        path = tmp_path / "plan.toml"
+        path.write_text("weekend_personal_minutes = 90\n")
+        assert planner.load_config(path).weekend_personal_minutes == 90
+
+    def test_negative_clamps_to_zero(self, tmp_path):
+        path = tmp_path / "plan.toml"
+        path.write_text("weekend_personal_minutes = -5\n")
+        assert planner.load_config(path).weekend_personal_minutes == 0
+
+
+class TestPlanBuckets:
+    def test_includes_weekends_when_they_have_room(self):
+        days = planner.plan_buckets(FRI, make_config(horizon_days=3))
+        assert days == [FRI, SAT, SUN, MON]
+
+    def test_zero_allowance_leaves_weekends_out(self):
+        days = planner.plan_buckets(FRI, make_config(horizon_days=3, weekend_personal_minutes=0))
+        assert days == [FRI, MON]
+        assert days == planner.weekday_buckets(FRI, 3)
+
+
+class TestWeekendCapacity:
+    def test_weekend_day_gets_the_allowance_regardless_of_calendar(self):
+        config = make_config(weekend_personal_minutes=45)
+        busy = [(datetime(2026, 8, 1, 0, 0, tzinfo=TZ), datetime(2026, 8, 1, 23, 0, tzinfo=TZ))]
+        now = datetime(2026, 7, 31, 8, 0, tzinfo=TZ)
+        capacity = planner.compute_capacity([FRI, SAT, SUN], busy, config, now)
+        assert capacity[SAT] == 45 and capacity[SUN] == 45
+        assert capacity[FRI] == 300
+
+    def test_day_off_on_a_weekend_is_zero(self):
+        config = make_config(days_off={SAT})
+        now = datetime(2026, 7, 31, 8, 0, tzinfo=TZ)
+        assert planner.compute_capacity([SAT, SUN], [], config, now) == {SAT: 0, SUN: 60}
+
+
+class TestPersonalLabel:
+    def test_build_items_reads_the_label_case_insensitively(self):
+        tasks = [
+            {**make_task("a", due_date="2026-07-31"), "labels": ["Personal"]},
+            {**make_task("b", due_date="2026-07-31"), "labels": ["work"]},
+            make_task("c", due_date="2026-07-31"),
+        ]
+        items = planner.build_items(tasks, None, FRI, make_config())
+        assert {i.id: i.personal for i in items} == {"a": True, "b": False, "c": False}
+
+
+class TestWeekendPacking:
+    def test_work_never_lands_on_a_weekend(self):
+        capacity = {FRI: 30, SAT: 60, SUN: 60, MON: 30}
+        result = planner.pack([item("w", minutes=90, due_date=FRI)], capacity)
+        assert result.schedule[SAT] == [] and result.schedule[SUN] == []
+        assert result.at_risk == [result.schedule[FRI][0].item]
+
+    def test_personal_work_spills_onto_the_weekend(self):
+        capacity = {FRI: 30, SAT: 60, SUN: 60, MON: 30}
+        result = planner.pack([personal("p", minutes=90, due_date=FRI)], capacity)
+        assert [(c.day, c.minutes) for d in (FRI, SAT) for c in result.schedule[d]] == [
+            (FRI, 30), (SAT, 60)
+        ]
+        assert result.at_risk == []
+
+    def test_personal_work_dated_saturday_starts_there(self):
+        capacity = {FRI: 300, SAT: 60, SUN: 60, MON: 300}
+        result = planner.pack([personal("p", minutes=30, due_date=SAT)], capacity)
+        assert [c.item.id for c in result.schedule[SAT]] == ["p"]
+
+    def test_work_dated_saturday_snaps_to_monday(self):
+        capacity = {FRI: 300, SAT: 60, SUN: 60, MON: 300}
+        result = planner.pack([item("w", minutes=30, due_date=SAT)], capacity)
+        assert [c.item.id for c in result.schedule[MON]] == ["w"]
+
+    def test_pinned_personal_weekend_task_uses_weekend_capacity(self):
+        capacity = {FRI: 300, SAT: 60, SUN: 60}
+        pinned = personal("p", minutes=45, due_date=SAT, pinned=True)
+        loose = personal("q", minutes=30, due_date=SAT)
+        result = planner.pack([pinned, loose], capacity)
+        assert [(c.item.id, c.minutes) for c in result.schedule[SAT]] == [("p", 45), ("q", 15)]
+        assert result.unplanned == []
+
+    def test_pinned_work_on_a_weekend_stays_unplanned(self):
+        capacity = {FRI: 300, SAT: 60, SUN: 60, MON: 300}
+        pinned = item("w", due_date=SAT, pinned=True)
+        result = planner.pack([pinned], capacity)
+        assert result.unplanned == [pinned]
+        assert planner.unplanned_reason(pinned, sorted(capacity)) == "not a working day"
+
+    def test_recurring_personal_weekend_task_is_placed_not_reported(self):
+        capacity = {FRI: 300, SAT: 60, SUN: 60}
+        chore = personal("c", due_date=SAT, recurrence="every sat")
+        result = planner.pack([chore], capacity)
+        assert [c.item.id for c in result.schedule[SAT]] == ["c"]
+        assert result.unplanned == []
+
+    def test_work_with_only_weekend_days_planned_is_unscheduled(self):
+        work = item("w")
+        result = planner.pack([work, personal("p")], {SAT: 60, SUN: 60})
+        assert result.unscheduled == [work]
+        assert [c.item.id for c in result.schedule[SAT]] == ["p"]
+
+    def test_unplanned_reason_with_only_weekend_days_planned(self):
+        assert planner.unplanned_reason(item("w", due_date=SAT, pinned=True), [SAT, SUN]) == (
+            "no days in the horizon"
+        )
+
+
+class TestWeekendParking:
+    def test_work_is_never_parked_on_a_weekend(self):
+        buckets = [FRI, SAT, SUN]
+        work = item("w", due_date=FRI, deadline=SUN)
+        parked = planner.park_unplaced_dates({}, [work], FRI, buckets)
+        assert parked["w"] == FRI
+
+    def test_personal_work_may_be_parked_on_a_weekend(self):
+        buckets = [FRI, SAT, SUN]
+        chore = personal("p", due_date=FRI, deadline=SUN)
+        parked = planner.park_unplaced_dates({}, [chore], FRI, buckets)
+        assert parked["p"] == SUN
+
+    def test_work_with_only_weekend_days_parks_past_the_horizon(self):
+        parked = planner.park_unplaced_dates({}, [item("w", due_date=SAT, deadline=SUN)], SAT, [SAT, SUN])
+        assert parked["w"] == MON
+
+
+_WEEK = [date(2026, 7, 27) + timedelta(days=n) for n in range(14)]
+_WEEKEND_ITEMS = st.lists(
+    st.builds(
+        lambda i, minutes, due, deadline, is_personal, pinned, recurring: planner.Item(
+            id=f"t{i}", content=f"t{i}", priority=2, due_date=due, deadline=deadline,
+            minutes=minutes, pinned=pinned and due is not None,
+            recurrence="every sat" if recurring else None, personal=is_personal,
+        ),
+        st.integers(0, 10_000),
+        st.integers(0, 240),
+        st.none() | st.sampled_from(_WEEK),
+        st.none() | st.sampled_from(_WEEK),
+        st.booleans(),
+        st.booleans(),
+        st.booleans(),
+    ),
+    max_size=12,
+    unique_by=lambda i: i.id,
+)
+
+
+class TestWeekendProperties:
+    @settings(max_examples=300, deadline=None)
+    @given(_WEEKEND_ITEMS, st.lists(st.integers(0, 300), min_size=len(_WEEK), max_size=len(_WEEK)))
+    def test_weekends_hold_only_personal_work_within_their_allowance(self, items, caps):
+        capacity = dict(zip(_WEEK, caps))
+        result = planner.pack(items, capacity)
+        for day in _WEEK:
+            if planner.is_weekend(day):
+                assert all(c.item.personal for c in result.schedule[day])
+                movable = sum(c.minutes for c in result.schedule[day] if not c.item.pinned)
+                assert movable <= capacity[day]
+        parked = planner.park_unplaced_dates(
+            planner.earliest_scheduled_dates(result, _WEEK), items, _WEEK[0], _WEEK
+        )
+        by_id = {i.id: i for i in items}
+        for task_id, day in parked.items():
+            if planner.is_weekend(day) and not by_id[task_id].personal:
+                # Only a date the task already had survives untouched.
+                assert by_id[task_id].due_date == day and (
+                    by_id[task_id].pinned or by_id[task_id].recurrence is not None
+                    or by_id[task_id].due_date > _WEEK[-1]
+                )

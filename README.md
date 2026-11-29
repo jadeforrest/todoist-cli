@@ -58,7 +58,7 @@ gog auth add you@example.com --services calendar
 
 2. **Google account.** Set it with `GOG_ACCOUNT` (environment or `.env`), or with `account` in `plan.toml`. `start` and `log` use `GOG_ACCOUNT` first, then `plan.toml`. `plan` uses the `account` from the config file it loaded first, then `GOG_ACCOUNT`.
 
-3. **Planner config (optional).** Defaults: 9:00–17:00 on weekdays, a 7-day horizon, your machine's time zone, and the `primary` calendar.
+3. **Planner config (optional).** Defaults: 9:00–17:00 on weekdays, 1 hour on each weekend day for `@personal` tasks, a 7-day horizon, your machine's time zone, and the `primary` calendar.
 
    ```bash
    cp plan.example.toml ~/.config/todoist-cli/plan.toml
@@ -101,7 +101,7 @@ What happens on a run:
 
    Below the days, three more sections may appear:
    - **At risk**: tasks that don't fit before their date, or that finish after their deadline.
-   - **Not planned**: pinned or recurring work on a weekend or past the horizon, with the reason.
+   - **Not planned**: pinned or recurring work on a weekend (unless it's `@personal`) or past the horizon, with the reason.
    - **Not scheduled**: a count of undated or far-off work that didn't fit.
 5. **Approve, edit or quit.** `e` opens the plan in `$VISUAL`/`$EDITOR` as a tab-separated list with one task per line. Change the date column to move a task, or set it to `-` to leave the task's date alone.
 6. **Apply.** Due dates are written back and the `atrisk` label is synced: added to tasks at risk now, removed from tasks that no longer are. Before anything is written, every change and its old value go to a log file in `plan_logs/`, so a run can be undone by hand. If an update fails, `plan` reports it and exits non-zero.
@@ -190,9 +190,13 @@ A task is **pinned** if its due date has a **time of day**, or if it carries the
 
 Use `@fixed` for date-only tasks that have to happen on a particular day.
 
+### Weekends and `@personal`
+
+Saturdays and Sundays are planned too, but they only hold tasks with the **`@personal`** label. Each weekend day has `weekend_personal_minutes` of room (60 by default, set in `plan.toml`), whatever your calendar shows. A day listed in `days_off` gets none. `@personal` tasks can still use weekdays as well: the weekend is extra room, not a requirement. Everything else stays on weekdays. Set `weekend_personal_minutes = 0` to leave weekends out of the plan entirely.
+
 ### Recurring tasks
 
-Recurring tasks with no time of day can move, but **only later**, never earlier. A recurring task scheduled on a weekend or past the horizon is reported under "Not planned" instead of being pulled into the week. Within its priority, a recurring task ranks just above one-off tasks.
+Recurring tasks with no time of day can move, but **only later**, never earlier. A recurring task scheduled on a weekend (and not `@personal`) or past the horizon is reported under "Not planned" instead of being pulled into the week. Within its priority, a recurring task ranks just above one-off tasks.
 
 Whether a move is written back to Todoist depends on the rule:
 

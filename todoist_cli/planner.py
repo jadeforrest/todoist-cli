@@ -20,6 +20,10 @@ WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday"]
 
 _DEFAULT_WORKING_HOURS = {"default": {"start": "09:00", "end": "17:00"}}
 
+# Minutes of @personal work each Saturday and Sunday may hold, unless plan.toml
+# sets `weekend_personal_minutes`. Weekends hold nothing else.
+DEFAULT_WEEKEND_PERSONAL_MINUTES = 60
+
 
 # ---------------------------------------------------------------------------
 # Config
@@ -37,6 +41,9 @@ class PlanConfig:
     days_off: set[date]
     # weekday index (0=Monday .. 4=Friday) -> (start, end)
     working_hours: dict[int, tuple[time, time]]
+    # Capacity of each weekend day, usable by @personal tasks only. 0 leaves
+    # weekends out of the plan entirely.
+    weekend_personal_minutes: int = DEFAULT_WEEKEND_PERSONAL_MINUTES
 
 
 def local_timezone(env=os.environ, localtime: str = "/etc/localtime") -> ZoneInfo:
@@ -71,6 +78,7 @@ def load_config(path: Path | str) -> PlanConfig:
         "account": None,
         "calendars": ["primary"],
         "days_off": [],
+        "weekend_personal_minutes": DEFAULT_WEEKEND_PERSONAL_MINUTES,
     }
     working_hours_raw = dict(_DEFAULT_WORKING_HOURS)
 
@@ -103,6 +111,7 @@ def load_config(path: Path | str) -> PlanConfig:
         calendars=list(data["calendars"]),
         days_off={date.fromisoformat(d) for d in data["days_off"]},
         working_hours=working_hours,
+        weekend_personal_minutes=max(0, int(data["weekend_personal_minutes"])),
     )
 
 
@@ -192,6 +201,7 @@ def parse_size(task: dict, default_minutes: int) -> int:
 
 
 FIXED_LABEL = "fixed"
+PERSONAL_LABEL = "personal"
 
 # Rules whose occurrences are anchored to the calendar (a weekday, a day of the
 # month, a month name), so a moved occurrence snaps back to the pattern once
@@ -243,6 +253,8 @@ class Item:
     # The recurrence rule ("every mon") of a recurring task, "" if Todoist gave
     # none; None for a one-off task.
     recurrence: str | None = None
+    # @personal: the only work allowed on a weekend day.
+    personal: bool = False
 
     @property
     def soft_recurring(self) -> bool:
@@ -320,6 +332,10 @@ def _item_minutes(t: dict, is_container: bool, default_minutes: int) -> int:
     return parse_size(t, default_minutes)
 
 
+def _has_label(t: dict, name: str) -> bool:
+    return any(label.lower() == name for label in t.get("labels") or [])
+
+
 def _pinning(t: dict) -> tuple[bool, str | None]:
     """Whether a task is pinned, and its recurrence rule (None if one-off).
 
@@ -329,8 +345,7 @@ def _pinning(t: dict) -> tuple[bool, str | None]:
     due = t.get("due")
     if not due:
         return False, None
-    fixed = any(label.lower() == FIXED_LABEL for label in t.get("labels") or [])
-    pinned = bool(due.get("datetime")) or fixed
+    pinned = bool(due.get("datetime")) or _has_label(t, FIXED_LABEL)
     recurrence = (due.get("string") or "") if due.get("is_recurring") else None
     return pinned, recurrence
 
@@ -372,6 +387,7 @@ def build_items(
                 minutes=minutes,
                 pinned=pinned,
                 recurrence=recurrence,
+                personal=_has_label(t, PERSONAL_LABEL),
             )
         )
     return items
@@ -389,6 +405,23 @@ def weekday_buckets(today: date, horizon_days: int) -> list[date]:
         for d in (today + timedelta(days=n) for n in range(horizon_days + 1))
         if d.weekday() < 5
     ]
+
+
+def is_weekend(day: date) -> bool:
+    return day.weekday() >= 5
+
+
+def plan_buckets(today: date, config: PlanConfig) -> list[date]:
+    """Days in [today, today + horizon_days] the plan fills: every weekday, plus
+    weekend days when they have room for @personal work."""
+    days = (today + timedelta(days=n) for n in range(config.horizon_days + 1))
+    return [d for d in days if not is_weekend(d) or config.weekend_personal_minutes > 0]
+
+
+def item_buckets(item: Item, buckets: list[date]) -> list[date]:
+    """The planned days `item` may use: all of them for @personal work, the
+    weekdays only for anything else."""
+    return buckets if item.personal else [d for d in buckets if not is_weekend(d)]
 
 
 def free_minutes(
@@ -432,6 +465,11 @@ def compute_capacity(
     for day in buckets:
         if day in config.days_off:
             capacity[day] = 0
+            continue
+        if is_weekend(day):
+            # A fixed allowance, not a working window: the calendar's weekend
+            # is mostly free, and that says nothing about wanting to do chores.
+            capacity[day] = config.weekend_personal_minutes
             continue
         start, end = config.working_hours[day.weekday()]
         capacity[day] = free_minutes(day, start, end, config.timezone, busy, now)
@@ -557,14 +595,16 @@ def _place_pinned(
         # falling off the plan with its day. Its due date is still never
         # written back (see park_unplaced_dates) — this only makes it visible
         # and lets it consume the capacity it is going to consume anyway.
+        days = item_buckets(item, buckets)
         day = item.due_date
-        if day is not None and buckets and day < buckets[0]:
-            day = buckets[0]
-        if day in remaining:
+        if day is not None and days and day < days[0]:
+            day = days[0]
+        if day in days:
             remaining[day] = max(0, remaining[day] - item.minutes)
             schedule[day].append(ScheduledChunk(item, day, item.minutes))
         else:
-            # Its day is a weekend, or past the horizon. The plan can't place
+            # Its day is a weekend (and it isn't @personal), or past the
+            # horizon. The plan can't place
             # it (a pinned item only ever sits on its own day) and won't move
             # it, but it is reported rather than dropped: silently missing
             # work is indistinguishable from work that doesn't exist.
@@ -595,7 +635,7 @@ def _partition(
         if item.pinned:
             pinned.append(item)
         else:
-            (off_plan if _off_plan(item, buckets) else movable).append(item)
+            (off_plan if _off_plan(item, item_buckets(item, buckets)) else movable).append(item)
     return pinned, movable, off_plan
 
 
@@ -724,7 +764,12 @@ def pack(items: list[Item], capacity: dict[date, int]) -> PlanResult:
     horizon_end = buckets[-1]
     for pass_items, spill in zip(_passes(movable, horizon_end), ("earlier", "later", "later")):
         for item in pass_items:
-            order = _item_day_order(item, buckets, spill)
+            days = item_buckets(item, buckets)
+            if not days:
+                # Only weekend days are planned, and this isn't @personal work.
+                result.unscheduled.append(item)
+                continue
+            order = _item_day_order(item, days, spill)
             outcome = _place(item, order, remaining, schedule, horizon_end)
             if outcome is not None:
                 outcomes[outcome].append(item)
@@ -744,6 +789,7 @@ def unplanned_reason(item: Item, buckets: list[date]) -> str:
     a Saturday" and "it's next week" prompt completely different reactions, and
     without the reason the entry just looks like the plan lost the task.
     """
+    buckets = item_buckets(item, buckets)
     if not buckets:
         return "no days in the horizon"
     if item.due_date is None:
@@ -810,7 +856,10 @@ def park_unplaced_dates(
             continue
         current = parked.get(item.id)
         if current is None or current < today:
-            parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)
+            days = item_buckets(item, buckets)
+            parked[item.id] = (
+                beyond if item.deadline is None or not days else _deadline_parking_day(item.deadline, days)
+            )
     return parked
 
 
