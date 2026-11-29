@@ -503,7 +503,7 @@ class TestTimers:
         app.clock.when += timedelta(minutes=25)
         snap = app.stop("t3", color=5)
         title, start, end, description, color = app.events[0]
-        assert title == "Write blog post outline 2h"
+        assert title == "Write **blog post** outline 2h"
         assert end - start == timedelta(minutes=25)
         assert description == "https://app.todoist.com/app/task/t3" and color == 5
         assert snap["timers"] == []
@@ -575,7 +575,7 @@ class TestDetails:
         app = make_app()
         app.refresh()
         app.update_details("t3", {"size_minutes": 90})
-        assert app.services.client.tasks["t3"]["content"] == "Write blog post outline 1h30m"
+        assert app.services.client.tasks["t3"]["content"] == "Write **blog post** outline 1h30m"
 
     def test_size_with_new_title_applies_to_new_title(self):
         app = make_app()
@@ -1047,7 +1047,7 @@ class TestSubtasks:
     def test_view_carries_description_and_comment_count(self):
         snap = make_app().refresh()
         t3 = _find(snap, "t3")
-        assert t3["description"].startswith("Topic") and t3["comment_count"] == 2
+        assert t3["description"].startswith("## Topic") and t3["comment_count"] == 2
         assert _find(snap, "t1")["description"] == "" and _find(snap, "t1")["comment_count"] == 0
 
     def test_subtask_due_date_is_the_day(self):
