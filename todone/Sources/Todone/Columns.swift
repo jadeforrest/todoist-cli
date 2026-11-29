@@ -131,6 +131,10 @@ struct CapacityHeader: View {
                     Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary).help("Capacity edited")
                 }
                 Spacer()
+                if column.personalOnly == true {
+                    Text("@personal").appFont(.caption).foregroundStyle(.secondary)
+                        .help("The plan only puts @personal tasks on weekends")
+                }
             }
             HStack(spacing: 4) {
                 Button { entry = ""; editing = true } label: {

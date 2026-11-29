@@ -26,13 +26,14 @@ class Clock:
         return self.when
 
 
-def make_app(today: date = MONDAY, hour: int = 8, busy_error: str | None = None, client=None):
+def make_app(today: date = MONDAY, hour: int = 8, busy_error: str | None = None, client=None, **config):
     # Pinned rather than read from defaults, so the expected capacities below
     # don't move with the package's default hours or the machine's time zone.
     config = dataclasses.replace(
         planner.load_config("/nonexistent/plan.toml"),
         timezone=TZ,
         working_hours={i: (planner._parse_hm("09:00"), planner._parse_hm("14:00")) for i in range(7)},
+        **config,
     )
     clock = Clock(datetime(today.year, today.month, today.day, hour, 0, tzinfo=TZ))
     busy_calls = []
@@ -79,7 +80,8 @@ class TestSnapshot:
         # Today: by priority, then title; P1 first.
         assert ids(snap["today_tasks"]) == ["t5", "t4", "t3", "t6"]
         assert [c["date"] for c in snap["columns"]] == [
-            "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23"
+            "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22",
+            "2026-11-23",
         ]
         assert ids(snap["columns"][0]["tasks"]) == ["t7"]
         assert ids(snap["tray"]) == ["t11"]  # t10 is in the Inbox panel instead
@@ -95,9 +97,25 @@ class TestSnapshot:
         snap = make_app(hour=13).refresh()
         assert snap["today_column"]["capacity_minutes"] == 60
 
-    def test_weekend_has_no_capacity(self):
+    def test_weekend_has_the_personal_allowance(self):
         snap = make_app(today=date(2026, 11, 21)).refresh()
+        assert snap["today_column"]["capacity_minutes"] == 60
+        assert snap["today_column"]["personal_only"]
+
+    def test_weekend_has_no_capacity_when_weekends_are_off(self):
+        snap = make_app(today=date(2026, 11, 21), weekend_personal_minutes=0).refresh()
         assert snap["today_column"]["capacity_minutes"] == 0
+
+    def test_weekend_columns_are_marked_personal_only(self):
+        snap = make_app().refresh()
+        flags = {c["date"]: c["personal_only"] for c in snap["columns"]}
+        assert flags["2026-11-21"] and flags["2026-11-22"]
+        assert not flags["2026-11-20"] and not snap["today_column"]["personal_only"]
+        assert {c["date"]: c["capacity_minutes"] for c in snap["columns"]}["2026-11-21"] == 60
+
+    def test_weekend_columns_are_left_out_when_weekends_are_off(self):
+        snap = make_app(weekend_personal_minutes=0).refresh()
+        assert "2026-11-21" not in [c["date"] for c in snap["columns"]]
 
     def test_flags(self):
         snap = make_app().refresh()
@@ -266,10 +284,16 @@ class TestPlaceItems:
         prios = [by_id[i].priority for i in out["today"]]
         assert prios == sorted(prios)
 
-    def test_weekend_goes_to_tray(self):
+    def test_weekend_without_a_column_goes_to_tray(self):
         sat = date(2026, 11, 21)
         out = place_items([_item(1, sat)], {"1": sat}, MONDAY, planner.weekday_buckets(MONDAY, 7))
         assert out["tray"] == ["1"]
+
+    def test_weekend_with_a_column_goes_on_it(self):
+        sat = date(2026, 11, 21)
+        buckets = planner.plan_buckets(MONDAY, planner.load_config("/nonexistent/plan.toml"))
+        out = place_items([_item(1, sat)], {"1": sat}, MONDAY, buckets)
+        assert dict(out["columns"])[sat] == ["1"] and out["tray"] == []
 
     def test_no_buckets(self):
         out = place_items([_item(1, MONDAY)], {"1": MONDAY}, MONDAY, [])
@@ -297,7 +321,19 @@ class TestCapacity:
         app.refresh()
         assert app.set_capacity("2026-11-16", "0")["today_column"]["capacity_minutes"] == 0
 
-    @pytest.mark.parametrize("day,value", [("2026-11-21", "1h"), ("2026-12-30", "1h"), ("nope", "1h"),
+    def test_weekend_capacity_can_be_overridden(self):
+        app = make_app()
+        app.refresh()
+        snap = app.set_capacity("2026-11-21", "2h")
+        assert {c["date"]: c["capacity_minutes"] for c in snap["columns"]}["2026-11-21"] == 120
+
+    def test_weekend_capacity_rejected_when_weekends_are_off(self):
+        app = make_app(weekend_personal_minutes=0)
+        app.refresh()
+        with pytest.raises(TodoneError):
+            app.set_capacity("2026-11-21", "1h")
+
+    @pytest.mark.parametrize("day,value", [("2026-12-30", "1h"), ("nope", "1h"),
                                            ("2026-11-17", "lots")])
     def test_rejects_bad_input(self, day, value):
         app = make_app()
@@ -900,6 +936,48 @@ class TestSpread:
 
     def test_zero_minutes(self):
         assert todone_core.spread(0, MONDAY, BUCKETS, {d: 60 for d in BUCKETS}) == {}
+
+
+FRIDAY, SATURDAY, SUNDAY = date(2026, 11, 20), date(2026, 11, 21), date(2026, 11, 22)
+
+
+def _personal_task(task_id, due, content):
+    return {"id": task_id, "content": content, "priority": 1, "project_id": "home",
+            "due": {"date": due.isoformat(), "string": due.isoformat(), "is_recurring": False},
+            "labels": ["personal"]}
+
+
+class TestWeekendPlanned:
+    def test_work_does_not_spill_onto_the_weekend(self):
+        app = make_app()
+        app.refresh()
+        snap = app.move("t7", "2026-11-20")  # 6h, Friday has less
+        cols = {c["date"]: c for c in snap["columns"]}
+        assert cols["2026-11-21"]["planned_minutes"] == 0
+        assert cols["2026-11-22"]["planned_minutes"] == 0
+        assert cols["2026-11-23"]["planned_minutes"] > 0
+
+    def test_personal_work_spills_onto_the_weekend(self):
+        client = todone_fake.sample_data(MONDAY)
+        client.tasks["p1"] = _personal_task("p1", FRIDAY, "Garage cleanup 8h")
+        app = make_app(client=client)
+        snap = app.refresh()
+        cols = {c["date"]: c for c in snap["columns"]}
+        assert cols["2026-11-21"]["planned_minutes"] == 60
+        card = next(t for t in cols["2026-11-20"]["tasks"] if t["id"] == "p1")
+        assert card["spans_until"] is not None and card["spans_until"] >= "2026-11-21"
+
+    def test_proposed_plan_keeps_work_off_the_weekend(self):
+        client = todone_fake.sample_data(MONDAY)
+        client.tasks["p1"] = _personal_task("p1", SATURDAY, "Fix the fence 45m")
+        app = make_app(client=client)
+        app.refresh()
+        snap = app.propose_plan()
+        for col in snap["columns"]:
+            if col["personal_only"]:
+                assert all("personal" in t["labels"] for t in col["tasks"])
+        sat = next(c for c in snap["columns"] if c["date"] == "2026-11-21")
+        assert ids(sat["tasks"]) == ["p1"]
 
 
 class TestMultiDayPlanned:

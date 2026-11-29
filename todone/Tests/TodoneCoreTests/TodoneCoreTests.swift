@@ -145,6 +145,12 @@ final class HelperProcessTests: XCTestCase {
         let snap = try await helper.call("refresh", as: Snapshot.self)
         XCTAssertFalse(snap.planning)
         XCTAssertFalse(snap.todayTasks.isEmpty)
+        // Seven days after today always include a weekend day, which holds @personal work only.
+        XCTAssertTrue(snap.columns.contains { $0.personalOnly == true })
+        XCTAssertTrue(snap.columns.allSatisfy { column in
+            let weekend = Format.date(column.date).map { Calendar.current.isDateInWeekend($0) } ?? false
+            return (column.personalOnly == true) == weekend
+        })
         let colors = try await helper.call("colors", as: [EventColor].self)
         XCTAssertNil(colors.first?.colorId)
         do {
@@ -220,6 +226,13 @@ final class DetailChangesTests: XCTestCase {
 }
 
 final class DecodingTests: XCTestCase {
+    func testColumnWithoutPersonalOnlyStillDecodes() throws {
+        let json = #"{"date": "2026-11-21", "capacity_minutes": 60, "capacity_overridden": false, "planned_minutes": 0, "task_count": 0}"#
+        XCTAssertNil(try Decoding.decode(Column.self, from: Data(json.utf8)).personalOnly)
+        let marked = json.replacingOccurrences(of: "}", with: #", "personal_only": true}"#)
+        XCTAssertEqual(try Decoding.decode(Column.self, from: Data(marked.utf8)).personalOnly, true)
+    }
+
     func testColorDecodesNullId() throws {
         let colors = try Decoding.decode([EventColor].self, from: Data(##"[{"id": null, "name": "Default", "hex": null}, {"id": 5, "name": "Banana", "hex": "#fbd75b"}]"##.utf8))
         XCTAssertNil(colors[0].colorId)

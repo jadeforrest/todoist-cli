@@ -75,7 +75,7 @@ struct Board: View {
                         Divider()
                         HStack(alignment: .top, spacing: 10) {
                             ForEach(snapshot.columns) { DayColumnView(column: $0).id(BoardColumn.day($0.date)) }
-                            TaskPanel(title: "Unplanned", note: "No date, a weekend, or deadline only. Drag onto a day.",
+                            TaskPanel(title: "Unplanned", note: "No date, deadline only, or a day with no column. Drag onto a day.",
                                       tasks: snapshot.tray, dashed: true)
                                 .id(BoardColumn.tray)
                         }

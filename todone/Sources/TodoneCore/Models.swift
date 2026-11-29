@@ -29,6 +29,9 @@ public struct Column: Decodable, Sendable, Equatable, Identifiable {
     public var capacityOverridden: Bool
     public var plannedMinutes: Int
     public var taskCount: Int
+    /// A weekend day: it only holds @personal tasks. Optional so an older
+    /// helper's snapshot still decodes.
+    public var personalOnly: Bool?
     /// Absent on the today column, whose tasks come split into overdue and today.
     public var tasks: [TaskItem]?
 

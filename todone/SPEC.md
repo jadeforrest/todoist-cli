@@ -23,7 +23,7 @@ same logic as the `todoist` CLI.
 - Tasks with a due date of today or earlier, in **Overdue** (hidden when empty)
   and **Today**, sorted by due date, then priority (P1 first), then title.
 - Header: time left today (`planner.compute_capacity` for today, or 0 on a day
-  that isn't a planned weekday) and time scheduled (sum of planner sizes of the
+  that isn't a planned day; a weekend day has its @personal allowance) and time scheduled (sum of planner sizes of the
   overdue and today tasks).
 - Calendar busy times are cached 15 minutes; capacity is recomputed against the
   current time on every refresh. Tasks reload after every mutation, every 15
@@ -91,10 +91,15 @@ same logic as the `todoist` CLI.
 - The Planner toggle also resizes the window: wide enough for the whole
   planner when it opens, back to the today column's width when it closes,
   keeping the window on screen.
-- Toggle opens one column per planned weekday after today, out to
+- Toggle opens one column per planned day after today, out to
   `horizon_days`, plus an **Unplanned** tray (eligible tasks with no date on a
-  shown column: undated Inbox work, deadline-only tasks, weekend dates). The
-  today column stays as it is.
+  shown column: undated Inbox work, deadline-only tasks, and weekend dates when
+  weekends are off). The today column stays as it is.
+- Saturday and Sunday get columns when `weekend_personal_minutes` (plan.toml,
+  default 60) is above 0. Their free time is that allowance, not the calendar,
+  and their header is marked `@personal`: the plan only puts `@personal` tasks
+  there, and other tasks too big for their day spill past the weekend, not onto
+  it.
 - An **Inbox** panel left of Today lists every open task in the Inbox project
   itself (not in one of its sections), whatever its date. Those tasks aren't
   repeated in the tray; a dated one still shows on its day too.
@@ -143,7 +148,7 @@ same logic as the `todoist` CLI.
 
 ## Later
 
-- Weekend columns. Attachment upload. Persisting timers across restarts.
+- Attachment upload. Persisting timers across restarts.
 
 ## Running it
 

@@ -119,7 +119,7 @@ class Todone:
 
     def _buckets(self) -> list[date]:
         _, today = self._today()
-        return planner.weekday_buckets(today, self.services.config.horizon_days)
+        return planner.plan_buckets(today, self.services.config)
 
     def _load_busy(self, force: bool) -> None:
         now, today = self._today()
@@ -246,6 +246,8 @@ class Todone:
             "capacity_overridden": day in self.capacity_overrides,
             "planned_minutes": planned,
             "task_count": len(ids),
+            # A weekend day holds @personal work only (see planner.item_buckets).
+            "personal_only": planner.is_weekend(day),
         }
 
     def _inbox_ids(self, views: dict, today: date, at_risk: set[str], kids: dict) -> list[str]:
@@ -280,7 +282,7 @@ class Todone:
         if item.pinned:
             # Pinned work happens on its day, as the planner places it.
             return {start: item.minutes} if item.minutes > 0 else {}
-        return spread(item.minutes, start, buckets, capacity)
+        return spread(item.minutes, start, planner.item_buckets(item, buckets), capacity)
 
     def _at_risk_ids(self, items: list[planner.Item], capacity: dict[date, int] | None) -> set[str]:
         if self.draft is not None:
@@ -565,7 +567,7 @@ def place_items(
     horizon_end = buckets[-1] if buckets else today
     slots: dict = {"overdue": [], "today": [], "tray": [], **{d: [] for d in later}}
     for item in items:
-        slot = _slot(dates.get(item.id), today, horizon_end)
+        slot = _slot(dates.get(item.id), today, horizon_end, slots)
         if slot is not None:
             slots[slot].append(item)
 
@@ -583,9 +585,10 @@ def place_items(
     }
 
 
-def _slot(shown: date | None, today: date, horizon_end: date):
+def _slot(shown: date | None, today: date, horizon_end: date, columns):
     """"overdue", "today", "tray", a later day, or None when past the horizon.
-    A weekend inside the horizon has no column, so it goes to the tray."""
+    A day inside the horizon with no column (a weekend, when weekends aren't
+    planned) goes to the tray."""
     if shown is None:
         return "tray"
     if shown < today:
@@ -594,7 +597,7 @@ def _slot(shown: date | None, today: date, horizon_end: date):
         return "today"
     if shown > horizon_end:
         return None
-    return shown if shown.weekday() < 5 else "tray"
+    return shown if shown in columns else "tray"
 
 
 def spread(minutes: int, start: date, buckets: list[date], capacity: dict[date, int] | None) -> dict[date, int]:
@@ -610,7 +613,7 @@ def spread(minutes: int, start: date, buckets: list[date], capacity: dict[date, 
     """
     if minutes <= 0:
         return {}
-    if capacity is None or start not in capacity:
+    if capacity is None or start not in capacity or start not in buckets:
         return {start: minutes}
     days = [d for d in buckets if d >= start]
     out: dict[date, int] = {}
