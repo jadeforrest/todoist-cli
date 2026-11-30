@@ -259,9 +259,10 @@ The offer only appears in an interactive terminal. A cron or launchd run prints 
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/python -m pytest
 .venv/bin/python tools/mutate.py          # targeted mutation tests; see tools/mutants.toml
+scripts/mutation.sh                       # whole-file mutmut run (slow; see CLAUDE.md)
 ```
 
-The tests mock all network and `gog` calls, and run against a scratch config directory, never your real one.
+The tests mock all network and `gog` calls, and run against a scratch config directory, never your real one. `tests/conftest.py` also refuses any non-loopback network connection, and `scripts/mutation.sh` runs with a scratch `HOME`, no Todoist token and a `gog` that always fails.
 
 ## License
 

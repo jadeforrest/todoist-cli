@@ -1,0 +1,71 @@
+# CLAUDE.md — todoist-cli
+
+Setup, commands and layout are in README.md. Use the local `.venv/`.
+
+## Testing
+
+- `.venv/bin/python -m pytest` — the gate (~10s idle, ~1000 tests incl. hypothesis properties).
+  All Todoist and `gog` calls are mocked; `tests/conftest.py` points config/state at a scratch
+  dir and refuses any non-loopback socket connection, so a missed mock fails instead of
+  reaching the real API.
+- `.venv/bin/python tools/mutate.py` — hand-written targeted mutants (`tools/mutants.toml`),
+  seconds; add mutants as you write logic. `tools/swift_mutate.py` does the same for `todone/`.
+- `scripts/mutation.sh` — whole-file mutmut run. **Slow pass**: run after the merge, never
+  ahead of a commit.
+
+## Mutation testing (mutmut)
+
+Config is `[tool.mutmut]` in pyproject.toml; it carries the mutate list and the reasons for
+each exclusion. `scripts/mutation.sh` is incremental (mutmut re-tests only changed functions);
+`scripts/mutation.sh --cold` wipes `reports/mutants/` first — do that before quoting a score.
+Output, all gitignored: `reports/mutants/` (working copy and cache), `reports/mutation-results.txt`
+(survivors), `reports/mutation-stats.json`. `mutmut show <name>` prints a mutant's diff.
+
+**Sandbox.** paths.py is itself mutated, so a mutant can break the code that keeps tests out
+of real config. The script therefore runs mutmut with a scratch `HOME`/`XDG_*`/
+`TODOIST_CLI_CONFIG_DIR`, no `TODOIST_API_TOKEN` or `GOG_ACCOUNT`, and a `gog`/`gog-reauth`
+on PATH that always exit 97; the conftest socket guard covers HTTP.
+
+**Hypothesis.** mutmut runs each test more than once per process, which trips hypothesis's
+`differing_executors` health check. The script sets `HYPOTHESIS_PROFILE=mutation`
+(registered in conftest): that check suppressed, `derandomize=True` so a verdict doesn't
+depend on the examples drawn, no example database.
+
+**Timeout** is 30x measured test time + 5s (mutmut default 15x + 1s). A timeout counts as a
+kill, so keep it generous. `tests/test_swift_mutate.py` is excluded from mutation runs (it
+tests a tool in `tools/`, which isn't copied into the sandbox).
+
+**Swift** (`todone/`) is not in the mutmut run: there is no standard Swift mutation tool. The
+project's own `tools/swift_mutate.py` is the substitute and is run separately.
+
+### Baseline — cold, 2026-11-30, mutmut 3.9.0
+
+Mutate list: `todoist_cli/planner.py`, `todoist_cli/tracker.py`, `todoist_cli/todone_core.py`,
+`todoist_cli/paths.py`. 3,702 mutants, ~18 min cold on a heavily loaded machine.
+Survivor names: `tools/mutation-baseline.txt`. Compare per-file scores and survivor lists,
+never the composite across a changed list.
+
+| File | Mutants | Killed | Timeout | Survived | Score |
+|---|---:|---:|---:|---:|---:|
+| planner.py | 1,173 | 1,082 | 0 | 91 | 92.24% |
+| todone_core.py | 1,459 | 1,222 | 0 | 237 | 83.76% |
+| tracker.py | 1,037 | 773 | 6 | 258 | 75.12% |
+| paths.py | 33 | 33 | 0 | 0 | 100.00% |
+| (composite) | 3,702 | 3,110 | 6 | 586 | 84.17% |
+
+Reading the survivors (not yet fixed):
+- **tracker.py** — 170 of its 258 are in terminal/subprocess functions (`_select_arrows` 59,
+  `select_event_color` 36, `fetch_busy` 24, `gog_auth_ok` 12, `open_in_editor` 11,
+  `run_timer` 10, `run_reauth*` 11, `create_calendar_event` 7). mutmut can't exclude functions, so
+  these are mutated but grade mock fidelity, not logic. `gog_error_help` (27) is mostly the
+  help text's wording.
+- **todone_core.py** — `_detail_view` (68), `_comment_view` (31) and `_task_view` (25) are the
+  JSON contract with the Swift app; key names and fallbacks survive because no test pins the
+  full shape. Real gap.
+- **planner.py** — `render_editor_text` (30) and `_render_at_risk` (10) are mostly header/
+  comment wording. The logic survivors worth reading first: `free_minutes` boundaries (`>`/
+  `>=` on window edges and busy overlap, `//` vs `/` minute rounding), `pack` (`continue`→
+  `break`; the spill-mode strings, since anything but "earlier" behaves as "later"),
+  `parse_editor_text` (`continue`→`break`, tab split), `parse_capacity_edits` (`split("=", 1)`),
+  `format_minutes(0)`.
+- **todone_core.spread** — `minutes <= 0` boundary, `capacity.get(day, 0)` default, `need == 0`.

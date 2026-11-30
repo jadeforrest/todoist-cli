@@ -20,7 +20,7 @@ dependencies = [
 Homepage = "https://github.com/jadeforrest/todoist-cli"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0", "hypothesis>=6.100.0"]
+dev = ["pytest>=8.0.0", "hypothesis>=6.100.0", "mutmut>=3.9,<4"]
 
 [project.scripts]
 todoist = "todoist_cli.cli:main"
@@ -28,6 +28,48 @@ todoist = "todoist_cli.cli:main"
 [tool.setuptools]
 packages = ["todoist_cli"]
 script-files = ["bin/gog-reauth"]
+
+# Whole-file mutation testing (scripts/mutation.sh). tools/mutate.py is the
+# separate, hand-written targeted check; both stay.
+#
+# Mutated: the pure logic. planner.py (`todoist plan`'s packing, size/duration
+# parsing, the editor round-trip), tracker.py (elapsed/date formatting, row
+# rendering, picker index arithmetic, gog error classification), todone_core.py
+# (Todone's column placement, spreading, plan/confirm against the in-memory
+# fake) and paths.py (config/state dir resolution).
+#
+# Excluded, and why:
+# - client.py: the Todoist HTTP client. Its tests drive a mocked requests
+#   session, so mutants there grade how faithful the mocks are, not logic.
+# - cli.py: argparse handlers that wire client.py and gog together; same
+#   problem. Its few pure helpers (_validated_duration, _validated_deadline,
+#   _sort_key) are a follow-up: move them into a pure module to mutate them.
+# - todone_server.py (stdin/stdout JSON transport), todone_fake.py (a test
+#   double), __init__/__main__.
+# - tracker.py's subprocess/terminal functions (fetch_busy, gog_auth_ok,
+#   run_reauth*, select_*, spinner, run_timer, open_in_editor,
+#   create_calendar_event) ARE mutated, because mutmut only excludes whole
+#   files or pragma'd lines; read their survivors as mock fidelity, not gaps.
+# - todone/ (Swift): no standard Swift mutation tool; tools/swift_mutate.py is
+#   the project's own operator-based runner and stays separate.
+[tool.mutmut]
+source_paths = ["todoist_cli/"]
+# Working copy, per-mutant results and the incremental cache, all gitignored.
+mutants_dir = "reports/mutants"
+only_mutate = [
+    "todoist_cli/planner.py",
+    "todoist_cli/tracker.py",
+    "todoist_cli/todone_core.py",
+    "todoist_cli/paths.py",
+]
+pytest_add_cli_args_test_selection = ["tests/"]
+# The Swift-mutator tests shell out to tools/ and test a tool, not this logic.
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider", "--ignore=tests/test_swift_mutate.py"]
+# Generous: a timeout counts as a kill, so a tight wall hides survivors.
+# Default is 15x the mutant's measured test time (+1s); 30x / +5s halves the
+# chance a loaded machine turns a survivor into a "timeout" kill.
+timeout_multiplier = 30.0
+timeout_constant = 5.0
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

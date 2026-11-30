@@ -1,7 +1,9 @@
 import os
+import socket
 import tempfile
 
 import pytest
+from hypothesis import HealthCheck, settings
 
 # Point config and state at an empty scratch dir before todoist_cli.cli is
 # imported (it reads .env and resolves plan.toml/plan_logs paths at import), so
@@ -13,6 +15,32 @@ os.environ.pop("TODOIST_API_TOKEN", None)
 os.environ.pop("GOG_ACCOUNT", None)
 
 TEST_ACCOUNT = "someone@example.com"
+
+# scripts/mutation.sh selects this. mutmut runs each test more than once in one
+# process, which trips differing_executors; derandomize so a mutant's verdict
+# doesn't depend on which examples a given run happened to draw.
+settings.register_profile(
+    "mutation",
+    suppress_health_check=[HealthCheck.differing_executors, HealthCheck.too_slow],
+    derandomize=True,
+    database=None,
+)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
+
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+_real_connect = socket.socket.connect
+
+
+def _guarded_connect(self, address):
+    # Every Todoist and calendar call is mocked; one that isn't (or a mutant
+    # that bypasses a mock) must fail loudly here, never reach the real API.
+    host = address[0] if isinstance(address, tuple) else None
+    if host is not None and host not in _LOOPBACK:
+        raise RuntimeError(f"tests may not open network connections (tried {address!r})")
+    return _real_connect(self, address)
+
+
+socket.socket.connect = _guarded_connect
 
 
 @pytest.fixture(autouse=True)
