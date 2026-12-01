@@ -155,7 +155,7 @@ def cmd_create(args: argparse.Namespace) -> None:
         print(f"  Deadline: {task['deadline'].get('date', '')}")
     if (task.get("duration") or {}).get("amount"):
         print(f"  Duration: {task['duration']['amount']} {task['duration'].get('unit', 'minute')}")
-    print(f"  URL:      {task.get('url', 'n/a')}")
+    print(f"  URL:      {_task_url(task)}")
 
 
 def cmd_update(args: argparse.Namespace) -> None:
@@ -200,7 +200,7 @@ def cmd_update(args: argparse.Namespace) -> None:
         print(f"  Due:      {task['due'].get('string', task['due'].get('date', ''))}")
     if task.get("deadline"):
         print(f"  Deadline: {task['deadline'].get('date', '')}")
-    print(f"  URL:      {task.get('url', 'n/a')}")
+    print(f"  URL:      {_task_url(task)}")
 
 
 def _task_due_deadline(task: dict) -> tuple[str, str]:

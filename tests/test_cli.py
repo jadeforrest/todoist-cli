@@ -35,7 +35,6 @@ CREATED_TASK = {
     "description": "",
     "labels": [],
     "is_completed": False,
-    "url": "https://todoist.com/app/task/task-100",
 }
 
 OPEN_TASK_BILL = {
@@ -77,6 +76,9 @@ class TestCreate:
         captured = capsys.readouterr()
         assert "task-100" in captured.out
         assert "Buy milk" in captured.out
+        # The v1 API returns no url field; the CLI builds the link from the id.
+        assert "URL:      https://app.todoist.com/app/task/task-100" in captured.out
+        assert "n/a" not in captured.out
 
     def test_create_with_labels(self, capsys):
         with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
@@ -389,7 +391,6 @@ UPDATED_TASK = {
     "labels": [],
     "is_completed": False,
     "due": {"date": "2026-06-04", "string": "Jun 4 2026"},
-    "url": "https://todoist.com/app/task/task-300",
 }
 
 
@@ -414,6 +415,7 @@ class TestUpdate:
         captured = capsys.readouterr()
         assert "Updated task: task-300" in captured.out
         assert "Jun 4 2026" in captured.out
+        assert "URL:      https://app.todoist.com/app/task/task-300" in captured.out
 
     def test_update_priority_converts_to_api_value(self):
         """User priority 1 (highest) → API priority 4."""
