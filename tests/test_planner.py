@@ -1739,10 +1739,13 @@ class TestItemRecurrenceFlags:
              "due": {"date": "2026-07-28", "is_recurring": False}},
             {"id": "b", "content": "b", "priority": 1, "labels": [],
              "due": {"date": "2026-07-28", "datetime": "2026-07-28T15:00:00", "is_recurring": False}},
+            {"id": "c", "content": "c", "priority": 1, "labels": [], "project_id": "inbox-id", "due": None},
         ]
-        items = {i.id: i for i in planner.build_items(tasks, None, date(2026, 7, 27), make_config())}
+        items = {i.id: i for i in planner.build_items(tasks, "inbox-id", date(2026, 7, 27), make_config())}
         assert items["a"].pinned and not items["a"].timed
         assert items["b"].pinned and items["b"].timed
+        # An undated Inbox task has no time of day, so it can still be dragged out of the tray.
+        assert not items["c"].timed and items["c"].hand_movable
 
 
 class TestRecurringHalfPoint:

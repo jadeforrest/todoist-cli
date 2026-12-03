@@ -1,6 +1,7 @@
-# mutmut survivors, cold full run 2026-11-30 (mutmut 3.9.0) on planner.py, tracker.py,
-# todone_core.py, paths.py. Regenerate: scripts/mutation.sh --cold, then copy
-# reports/mutation-results.txt here. See CLAUDE.md for per-file scores.
+# mutmut survivors, cold full run 2026-12-03 (mutmut 3.10.0) on planner.py, tracker.py,
+# todone_core.py, paths.py, plus two kills confirmed by a targeted rerun. Regenerate:
+# scripts/mutation.sh --cold, then copy reports/mutation-results.txt here. See CLAUDE.md
+# for per-file scores.
 todoist_cli.planner.x_local_timezone__mutmut_1: survived
 todoist_cli.planner.x_local_timezone__mutmut_2: survived
 todoist_cli.planner.x_local_timezone__mutmut_11: survived
@@ -17,9 +18,9 @@ todoist_cli.planner.x_explicit_size__mutmut_27: survived
 todoist_cli.planner.x_explicit_size__mutmut_29: survived
 todoist_cli.planner.x_explicit_size__mutmut_32: survived
 todoist_cli.planner.xǁItemǁsort_key__mutmut_9: survived
-todoist_cli.planner.x_build_items__mutmut_68: survived
 todoist_cli.planner.x_build_items__mutmut_70: survived
-todoist_cli.planner.x_build_items__mutmut_73: survived
+todoist_cli.planner.x_build_items__mutmut_72: survived
+todoist_cli.planner.x_build_items__mutmut_75: survived
 todoist_cli.planner.x_plan_buckets__mutmut_11: survived
 todoist_cli.planner.x_free_minutes__mutmut_15: survived
 todoist_cli.planner.x_free_minutes__mutmut_21: survived
@@ -99,8 +100,6 @@ todoist_cli.todone_core.xǁTodoneǁ_load_busy__mutmut_36: survived
 todoist_cli.todone_core.xǁTodoneǁ_load_busy__mutmut_39: survived
 todoist_cli.todone_core.xǁTodoneǁ_items__mutmut_3: survived
 todoist_cli.todone_core.xǁTodoneǁ_inbox_items__mutmut_18: survived
-todoist_cli.todone_core.xǁTodoneǁsnapshot__mutmut_16: survived
-todoist_cli.todone_core.xǁTodoneǁsnapshot__mutmut_25: survived
 todoist_cli.todone_core.xǁTodoneǁsnapshot__mutmut_72: survived
 todoist_cli.todone_core.xǁTodoneǁsnapshot__mutmut_73: survived
 todoist_cli.todone_core.xǁTodoneǁsnapshot__mutmut_74: survived
@@ -117,8 +116,6 @@ todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_11: survived
 todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_12: survived
 todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_13: survived
 todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_15: survived
-todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_26: survived
-todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_32: survived
 todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_35: survived
 todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_36: survived
 todoist_cli.todone_core.xǁTodoneǁ_task_view__mutmut_37: survived
@@ -212,7 +209,6 @@ todoist_cli.todone_core.x_schedule_chunks__mutmut_11: survived
 todoist_cli.todone_core.x_schedule_chunks__mutmut_15: survived
 todoist_cli.todone_core.x__priority_key__mutmut_1: survived
 todoist_cli.todone_core.x__lock_reason__mutmut_1: survived
-todoist_cli.todone_core.x__lock_reason__mutmut_2: survived
 todoist_cli.todone_core.x__detail_view__mutmut_8: survived
 todoist_cli.todone_core.x__detail_view__mutmut_9: survived
 todoist_cli.todone_core.x__detail_view__mutmut_10: survived

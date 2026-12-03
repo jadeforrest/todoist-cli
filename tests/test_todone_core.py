@@ -405,6 +405,11 @@ class TestMove:
         assert app.draft.original_dates["t8"] == date(2026, 11, 20)
         assert "t8" not in app.draft.final_dates and "t8" not in app.draft.chunks
 
+    def test_draft_forget_tolerates_a_task_it_never_planned(self):
+        draft = todone_core.Draft(final_dates={}, original_dates={}, at_risk_ids=set())
+        draft.forget("x", date(2026, 11, 20))
+        assert draft.original_dates == {"x": date(2026, 11, 20)}
+
     def test_past_refused(self):
         app = make_app()
         app.refresh()

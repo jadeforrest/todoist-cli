@@ -38,20 +38,23 @@ tests a tool in `tools/`, which isn't copied into the sandbox).
 **Swift** (`todone/`) is not in the mutmut run: there is no standard Swift mutation tool. The
 project's own `tools/swift_mutate.py` is the substitute and is run separately.
 
-### Baseline — cold, 2026-11-30, mutmut 3.9.0
+### Baseline — cold, 2026-12-03, mutmut 3.10.0
 
 Mutate list: `todoist_cli/planner.py`, `todoist_cli/tracker.py`, `todoist_cli/todone_core.py`,
-`todoist_cli/paths.py`. 3,702 mutants, ~18 min cold on a heavily loaded machine.
-Survivor names: `tools/mutation-baseline.txt`. Compare per-file scores and survivor lists,
-never the composite across a changed list.
+`todoist_cli/paths.py`. 3,722 mutants, ~18 min cold. Includes two survivors from that run
+(`build_items` 95, `Draft.forget` 3) since killed by new tests and confirmed by a targeted
+rerun. Survivor names: `tools/mutation-baseline.txt`. Compare per-file scores and survivor
+lists, never the composite across a changed list. mutmut numbers mutants by position within a
+function, so editing a function renumbers its survivors: compare their diffs
+(`mutmut show`), not just names.
 
 | File | Mutants | Killed | Timeout | Survived | Score |
 |---|---:|---:|---:|---:|---:|
-| planner.py | 1,173 | 1,082 | 0 | 91 | 92.24% |
-| todone_core.py | 1,459 | 1,222 | 0 | 237 | 83.76% |
+| planner.py | 1,182 | 1,091 | 0 | 91 | 92.30% |
+| todone_core.py | 1,470 | 1,238 | 0 | 232 | 84.22% |
 | tracker.py | 1,037 | 773 | 6 | 258 | 75.12% |
 | paths.py | 33 | 33 | 0 | 0 | 100.00% |
-| (composite) | 3,702 | 3,110 | 6 | 586 | 84.17% |
+| (composite) | 3,722 | 3,135 | 6 | 581 | 84.39% |
 
 Reading the survivors (not yet fixed):
 - **tracker.py** — 170 of its 258 are in terminal/subprocess functions (`_select_arrows` 59,
