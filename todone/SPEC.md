@@ -118,6 +118,8 @@ same logic as the `todoist` CLI.
 - Confirm writes a plan log (same format as the CLI), applies dates and the
   `atrisk` label changes. Dates are applied only to tasks that are still
   writable when re-fetched at confirm time.
+- Green notices ("Plan applied: …", "Added …") fade out after 20 seconds, or
+  close with ×. Error and calendar banners stay until dismissed or resolved.
 
 ## Moving tasks
 

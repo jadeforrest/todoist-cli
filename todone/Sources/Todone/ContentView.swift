@@ -182,15 +182,21 @@ struct MessageBanners: View {
                        color: .orange, dismiss: nil)
             }
             if let notice = model.notice {
-                Banner(text: notice, color: .green) { model.notice = nil }
+                Banner(text: notice, color: .green, fadeAfter: Banner.noticeLifetime) { model.notice = nil }
+                    .transition(.opacity)
             }
         }
     }
 }
 
 struct Banner: View {
+    /// How long a notice (green) stays up before fading. Errors and the calendar
+    /// banner stay until dealt with.
+    static let noticeLifetime: Duration = .seconds(20)
+
     let text: String
     let color: Color
+    var fadeAfter: Duration? = nil
     let dismiss: (() -> Void)?
 
     var body: some View {
@@ -203,6 +209,13 @@ struct Banner: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(color.opacity(0.15))
+        // Keyed on the text, so a new notice restarts the clock.
+        .task(id: text) {
+            guard let fadeAfter, let dismiss else { return }
+            try? await Task.sleep(for: fadeAfter)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 1)) { dismiss() }
+        }
     }
 }
 
