@@ -75,6 +75,12 @@ class Draft:
     chunks: dict[str, dict[date, int]] = field(default_factory=dict)
     proposed_dates: dict[str, date] = field(default_factory=dict)
 
+    def forget(self, task_id: str, new_date: date) -> None:
+        """Drop the plan's own dates for a task whose due date was just written as `new_date`."""
+        for dates in (self.final_dates, self.proposed_dates, self.chunks):
+            dates.pop(task_id, None)
+        self.original_dates[task_id] = new_date
+
 
 @dataclass
 class _Busy:
@@ -320,7 +326,7 @@ class Todone:
             "pinned": item.pinned,
             "fixed": any(l.lower() == planner.FIXED_LABEL for l in labels),
             "recurring": item.recurrence is not None,
-            "movable": item.date_writable,
+            "movable": item.hand_movable,
             "overdue": item.due_date is not None and item.due_date < today,
             "at_risk": item.id in at_risk,
             "spans_until": None,
@@ -374,12 +380,16 @@ class Todone:
         current = self._display_dates([item]).get(task_id)
         if current == target:
             return self.snapshot()
-        if not item.date_writable:
+        if not item.hand_movable:
             raise TodoneError(f"{item.content!r} can't be moved: {_lock_reason(item)}")
-        if self.draft is not None:
+        if self.draft is not None and not item.pinned:
             self.draft.final_dates[task_id] = target
             return self.snapshot()
         _write_due(self.services.client, item, target)
+        if self.draft is not None:
+            # Confirming a plan never writes a pinned task's date, so a drag
+            # writes it now, and the draft takes the new date as the task's own.
+            self.draft.forget(task_id, target)
         return self.refresh()
 
     # -- planning --------------------------------------------------------
@@ -699,8 +709,8 @@ def _day_key(item: planner.Item, dates: dict[str, date | None]) -> tuple:
 
 
 def _lock_reason(item: planner.Item) -> str:
-    if item.pinned:
-        return "it's pinned (a time of day or @fixed)"
+    if item.timed:
+        return "it has a time of day, which moving it to another day would drop"
     return f"moving one occurrence of {item.recurrence!r} would shift the whole series"
 
 

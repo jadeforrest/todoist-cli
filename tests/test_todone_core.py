@@ -126,7 +126,7 @@ class TestSnapshot:
         assert not by_id["t6"]["movable"]  # every 3 days would drift
         assert by_id["t3"]["minutes"] == 120 and by_id["t3"]["size_label"] == "2h"
         fixed = next(t for c in snap["columns"] for t in c["tasks"] if t["id"] == "t8")
-        assert fixed["fixed"] and fixed["pinned"]
+        assert fixed["fixed"] and fixed["pinned"] and fixed["movable"]
 
     def test_at_risk_is_the_planners(self):
         app = make_app()
@@ -368,7 +368,7 @@ class TestMove:
         due = app.services.client.tasks["t4"]["due"]
         assert due == {"date": "2026-11-17", "string": "every mon", "is_recurring": True}
 
-    @pytest.mark.parametrize("task_id", ["t5", "t6", "t8"])
+    @pytest.mark.parametrize("task_id", ["t5", "t6"])
     def test_locked_tasks_refuse(self, task_id):
         app = make_app()
         app.refresh()
@@ -376,6 +376,34 @@ class TestMove:
         with pytest.raises(TodoneError, match="can't be moved"):
             app.move(task_id, "2026-11-19")
         assert app.services.client.tasks[task_id] == before
+
+    def test_timed_task_says_why(self):
+        app = make_app()
+        app.refresh()
+        with pytest.raises(TodoneError, match="time of day"):
+            app.move("t5", "2026-11-19")
+
+    def test_fixed_task_moves_and_stays_fixed(self):
+        app = make_app()
+        app.refresh()
+        snap = app.move("t8", "2026-11-20")
+        task = app.services.client.tasks["t8"]
+        assert task["due"]["date"] == "2026-11-20" and task["labels"] == ["fixed"]
+        moved = next(t for c in snap["columns"] for t in c["tasks"] if t["id"] == "t8")
+        assert moved["due_date"] == "2026-11-20" and moved["fixed"]
+
+    def test_fixed_task_moves_now_while_planning(self):
+        # Confirming never writes a pinned date, so the drag can't wait for it.
+        app = make_app()
+        app.refresh()
+        app.propose_plan()
+        snap = app.move("t8", "2026-11-20")
+        assert app.services.client.tasks["t8"]["due"]["date"] == "2026-11-20"
+        assert app.draft is not None
+        moved = next(t for c in snap["columns"] for t in c["tasks"] if t["id"] == "t8")
+        assert moved["due_date"] == "2026-11-20" and not moved["moved"]
+        assert app.draft.original_dates["t8"] == date(2026, 11, 20)
+        assert "t8" not in app.draft.final_dates and "t8" not in app.draft.chunks
 
     def test_past_refused(self):
         app = make_app()

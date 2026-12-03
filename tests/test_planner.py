@@ -1724,6 +1724,26 @@ class TestItemRecurrenceFlags:
         assert item("a", recurrence="every 3 days").date_writable is False
         assert item("a", pinned=True, recurrence="every! 3 days").date_writable is False
 
+    def test_hand_movable(self):
+        # @fixed keeps the planner off a task, not the user; a time of day can't move.
+        assert item("a", pinned=True).hand_movable is True
+        assert item("a", pinned=True, recurrence="every! 3 days").hand_movable is True
+        assert item("a", pinned=True, recurrence="every 3 days").hand_movable is False
+        timed = planner.Item(id="t", content="t", priority=2, due_date=None, deadline=None,
+                             minutes=30, pinned=True, timed=True)
+        assert timed.hand_movable is False
+
+    def test_build_items_marks_timed_tasks(self):
+        tasks = [
+            {"id": "a", "content": "a", "priority": 1, "labels": ["fixed"],
+             "due": {"date": "2026-07-28", "is_recurring": False}},
+            {"id": "b", "content": "b", "priority": 1, "labels": [],
+             "due": {"date": "2026-07-28", "datetime": "2026-07-28T15:00:00", "is_recurring": False}},
+        ]
+        items = {i.id: i for i in planner.build_items(tasks, None, date(2026, 7, 27), make_config())}
+        assert items["a"].pinned and not items["a"].timed
+        assert items["b"].pinned and items["b"].timed
+
 
 class TestRecurringHalfPoint:
     def _winner(self, *contenders):

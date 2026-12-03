@@ -123,8 +123,12 @@ same logic as the `todoist` CLI.
 
 - Drag between columns (or onto Today). Outside planning it writes the due date
   immediately; while planning it edits the proposal only.
-- Pinned tasks and recurring tasks whose rule would drift can't be dragged and
-  show a lock. Movable recurring tasks move one occurrence via the Sync API.
+- `@fixed` tasks can be dragged: the label keeps the planner off a task, not the
+  user, and stays on after the move. Since confirming a plan never writes a
+  pinned date, a `@fixed` drag writes the due date immediately even while planning.
+- Tasks with a time of day can't be dragged (a date-only write would drop the
+  time), nor can recurring tasks whose rule would drift; the latter show a lock.
+  Movable recurring tasks move one occurrence via the Sync API.
 - Dragging within a column does nothing. The tray is a drag source only.
 
 ## Details

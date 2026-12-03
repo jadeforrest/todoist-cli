@@ -699,3 +699,33 @@ file = "todoist_cli/client.py"
 old = "            payload[\"duration_unit\"] = \"minute\"\n\n        return self._post_json(\"/tasks\", payload)"
 new = "            payload[\"duration_unit\"] = \"day\"\n\n        return self._post_json(\"/tasks\", payload)"
 label = "duration: create payload unit minute -> day"
+
+# --- Item.hand_movable / TodoneApp.move: @fixed tasks can be dragged, timed ones can't
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = """        if self.timed:
+            return False
+        return self.recurrence is None or recurrence_writable(self.recurrence)"""
+new = """        if self.timed:
+            return False
+        return self.recurrence is None"""
+label = "hand_movable: drop recurrence check (a drifting @fixed series could be dragged)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "                timed=bool(due.get(\"datetime\")) if due else False,"
+new = "                timed=False,"
+label = "build_items: never timed (a drag would drop a task's time of day)"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "if self.draft is not None and not item.pinned:"
+new = "if self.draft is not None:"
+label = "move: @fixed drag while planning only edits the draft (confirm would never write it)"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "            self.draft.forget(task_id, target)"
+new = "            pass"
+label = "move: draft keeps stale dates for a @fixed task written mid-plan"

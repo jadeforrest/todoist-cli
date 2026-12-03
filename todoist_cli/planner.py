@@ -255,6 +255,8 @@ class Item:
     recurrence: str | None = None
     # @personal: the only work allowed on a weekend day.
     personal: bool = False
+    # Due at a time of day (one of the two ways to be pinned; @fixed is the other).
+    timed: bool = False
 
     @property
     def soft_recurring(self) -> bool:
@@ -265,6 +267,17 @@ class Item:
     def date_writable(self) -> bool:
         """Whether a new date from the plan may be written back to Todoist."""
         if self.pinned:
+            return False
+        return self.recurrence is None or recurrence_writable(self.recurrence)
+
+    @property
+    def hand_movable(self) -> bool:
+        """Whether a date the user picks by hand may be written back to Todoist.
+
+        @fixed only keeps the planner off a task, so the user can still move it;
+        a time of day can't survive a date-only write, so a timed task can't be.
+        """
+        if self.timed:
             return False
         return self.recurrence is None or recurrence_writable(self.recurrence)
 
@@ -388,6 +401,7 @@ def build_items(
                 pinned=pinned,
                 recurrence=recurrence,
                 personal=_has_label(t, PERSONAL_LABEL),
+                timed=bool(due.get("datetime")) if due else False,
             )
         )
     return items
