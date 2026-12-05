@@ -1276,6 +1276,18 @@ class TestDueEditKeepsRecurrence:
         client.reschedule_recurring.assert_not_called()
         assert fake.tasks[task_id] == before
 
+    def test_refusal_names_the_task(self):
+        app = self._app()
+        with pytest.raises(TodoneError) as exc:
+            app.update_details("t6", {"due_string": "wed"})
+        assert str(exc.value) == "'Water plants': moving one occurrence of 'every 3 days' would shift the whole series"
+
+    def test_refusal_for_untitled_task(self):
+        task = {"id": "x", "due": {"date": "2026-11-16", "string": "every 3 days", "is_recurring": True}}
+        with pytest.raises(TodoneError) as exc:
+            todone_core._due_edit(task, {"due_string": "wed"}, MONDAY)
+        assert str(exc.value).startswith("'': moving one occurrence")
+
     def test_one_off_task_text_goes_to_todoist(self):
         app = self._app()
         client = MagicMock(wraps=app.services.client)

@@ -1,5 +1,5 @@
-# mutmut survivors, cold full run 2026-12-03 (mutmut 3.10.0) on planner.py, tracker.py,
-# todone_core.py, paths.py, plus two kills confirmed by a targeted rerun. Regenerate:
+# mutmut survivors, cold full run 2026-12-05 (mutmut 3.10.0) on planner.py, tracker.py,
+# todone_core.py, paths.py, due_edit.py. Regenerate:
 # scripts/mutation.sh --cold, then copy reports/mutation-results.txt here. See CLAUDE.md
 # for per-file scores.
 todoist_cli.planner.x_local_timezone__mutmut_1: survived

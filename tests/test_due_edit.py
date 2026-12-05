@@ -149,6 +149,33 @@ class TestPlan:
             assert edit.rule == "every! 7 days" and edit.move_to >= today
 
 
+class TestRefusalMessages:
+    """The full wording, since it's what tells the user what to type instead."""
+
+    def test_missing_rule_names_it_empty(self):
+        with pytest.raises(DueEditError) as exc:
+            plan(recurring(""), "mon", SAT)
+        assert str(exc.value) == "moving one occurrence of '' would shift the whole series"
+
+    def test_timed(self):
+        with pytest.raises(DueEditError) as exc:
+            plan(recurring("every! 7 days at 9am", datetime="2026-12-03T09:00:00"), "mon", SAT)
+        assert str(exc.value) == ("'every! 7 days at 9am' has a time of day, which moving it to another day"
+                                  " would drop; edit the rule instead (type one starting with 'every')")
+
+    def test_unreadable(self):
+        with pytest.raises(DueEditError) as exc:
+            plan(WEEKLY, "next fri", SAT)
+        assert str(exc.value) == ("can't tell which day 'next fri' means without dropping the rule"
+                                  " 'every! 7 days'; type a date like 'Dec 5', 'fri' or 2026-12-05,"
+                                  " or a new rule starting with 'every'")
+
+    def test_past(self):
+        with pytest.raises(DueEditError) as exc:
+            plan(WEEKLY, "2026-12-04", SAT)
+        assert str(exc.value) == "can't move a task into the past"
+
+
 class TestApplyMove:
     def test_move_writes_through_sync(self):
         client = MagicMock()
