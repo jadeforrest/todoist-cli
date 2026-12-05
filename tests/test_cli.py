@@ -399,6 +399,7 @@ class TestUpdate:
         with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
             with patch("todoist_cli.cli.TodoistClient") as MockClient:
                 instance = MockClient.return_value
+                instance.get_task.return_value = {"id": "task-300", "due": {"date": "2026-06-01", "string": "Jun 1"}}
                 instance.update_task.return_value = UPDATED_TASK
                 sys.argv = ["todoist", "update", "task-300", "--due", "Jun 4 2026"]
                 cli.main()
@@ -481,11 +482,54 @@ class TestUpdate:
         captured = capsys.readouterr()
         assert "nothing to update" in captured.err
 
+    def _run_update(self, task, *argv):
+        with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
+            with patch("todoist_cli.cli.TodoistClient") as MockClient, \
+                    patch("todoist_cli.cli.date") as mock_date:
+                mock_date.today.return_value = date(2026, 12, 5)
+                instance = MockClient.return_value
+                instance.get_task.return_value = task
+                instance.update_task.return_value = {**task, "content": "x"}
+                sys.argv = ["todoist", "update", "task-300", *argv]
+                cli.main()
+        return instance
+
+    RECURRING = {"id": "task-300", "content": "Kate - reminder/plan 5m",
+                 "due": {"date": "2026-12-03", "string": "every! 7 days", "is_recurring": True}}
+
+    def test_update_due_on_recurring_task_moves_occurrence(self, capsys):
+        instance = self._run_update(self.RECURRING, "--due", "Dec 7")
+        instance.update_task.assert_not_called()
+        instance.reschedule_recurring.assert_called_once_with("task-300", "2026-12-07", "every! 7 days")
+        assert "Updated task: task-300" in capsys.readouterr().out
+
+    def test_update_due_and_title_on_recurring_task(self):
+        instance = self._run_update(self.RECURRING, "--due", "mon", "--content", "New")
+        assert instance.update_task.call_args.kwargs["due_string"] is None
+        assert instance.update_task.call_args.kwargs["content"] == "New"
+        instance.reschedule_recurring.assert_called_once_with("task-300", "2026-12-07", "every! 7 days")
+
+    def test_update_due_on_recurring_task_refuses_unreadable_date(self, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            self._run_update(self.RECURRING, "--due", "next mon", "--content", "New")
+        assert exc_info.value.code == 1
+        assert "can't tell which day 'next mon' means" in capsys.readouterr().err
+
+    def test_update_due_new_rule_passes_through(self):
+        instance = self._run_update(self.RECURRING, "--due", "every! 14 days")
+        assert instance.update_task.call_args.kwargs["due_string"] == "every! 14 days"
+        instance.reschedule_recurring.assert_not_called()
+
+    def test_update_without_due_does_not_fetch(self):
+        instance = self._run_update(self.RECURRING, "--content", "New")
+        instance.get_task.assert_not_called()
+
     def test_update_api_error_exits_1(self):
         from todoist_cli.client import TodoistAPIError
         with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}):
             with patch("todoist_cli.cli.TodoistClient") as MockClient:
                 instance = MockClient.return_value
+                instance.get_task.return_value = {"id": "task-300"}
                 instance.update_task.side_effect = TodoistAPIError("404")
                 sys.argv = ["todoist", "update", "task-300", "--due", "tomorrow"]
                 with pytest.raises(SystemExit) as exc_info:

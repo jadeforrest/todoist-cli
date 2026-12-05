@@ -159,7 +159,7 @@ The two date fields mean different things, and `plan` treats them differently:
 Put a committed or externally set date in the deadline, and set the due date to when you'll actually start. If a task has both, `plan` treats the days between them as slack: it tries the due date first, then the following days up to the day before the deadline. It keeps the deadline day itself in reserve.
 
 The CLI follows the same split:
-- `--due` accepts natural language: "tomorrow", "next Monday".
+- `--due` accepts natural language: "tomorrow", "next Monday". On a recurring task, a date moves just this occurrence and keeps the rule; type a new rule (`every …`) to replace it. See [docs/recurring-tasks.md](docs/recurring-tasks.md#typed-dates-todoist-update---due-todones-details-form-and-title).
 - `--deadline` takes only `YYYY-MM-DD`, because Todoist has no natural-language form for deadlines.
 
 ```bash

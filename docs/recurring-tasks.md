@@ -39,3 +39,22 @@ done late.
   moved in the plan only, and their Todoist date is left as it is.
 - Recurring tasks only move later, never earlier: moving an anchored `every`
   occurrence earlier would add an extra occurrence.
+
+## Typed dates (`todoist update --due`, Todone's details form and title)
+
+A date typed for a recurring task used to go to REST as `due_string`, which
+silently turned the task into a one-off (the "Kate - reminder" task lost its
+`every! 7 days` rule this way on 2026-12-04). `todoist_cli/due_edit.py` now
+decides what a typed date does:
+
+- Text with a rule word (`every`, `daily`, `weekly`, …) or "no date" goes to
+  Todoist as typed: replacing or clearing the rule is what was asked for.
+- Any other text on a recurring task moves this occurrence through Sync
+  `item_update`, keeping the rule, under the same limits as a drag: refused for
+  a rule that would drift, a task with a time of day, or a day in the past.
+- Only dates `due_edit` can read itself are accepted (today, tomorrow, a
+  weekday, `in N days|weeks`, `Dec 5`, `5 Dec`, ISO). Anything else
+  ("next fri", `12/5`, a time) is refused rather than handed to Todoist's
+  parser, since that would drop the rule. A weekday that is today is refused
+  too: type "today" or a date.
+- One-off tasks are unchanged: their text goes to Todoist's parser.

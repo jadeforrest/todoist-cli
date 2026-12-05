@@ -1224,6 +1224,67 @@ class TestSubtasks:
         assert sorted(seen) == sorted(attached)
 
 
+class TestDueEditKeepsRecurrence:
+    """A date typed in the details form or the title moves one occurrence of a
+    recurring task instead of replacing its rule (the Dec 4 Kate-reminder bug)."""
+
+    def _app(self):
+        app = make_app()
+        app.refresh()
+        return app
+
+    def test_details_form_date_keeps_rule(self):
+        app = self._app()
+        client = app.services.client
+        app.update_details("t4", {"due_string": "wed"})
+        assert client.tasks["t4"]["due"] == {"date": "2026-11-18", "string": "every mon", "is_recurring": True}
+
+    def test_title_date_keeps_rule_alongside_other_fields(self):
+        app = self._app()
+        fake = app.services.client
+        client = app.services.client = MagicMock(wraps=fake)
+        app.quick_update("t4", {"content": "Weekly review!", "due_string": "Nov 20"})
+        client.update_task.assert_called_once_with("t4", content="Weekly review!")
+        client.reschedule_recurring.assert_called_once_with("t4", "2026-11-20", "every mon")
+        assert fake.tasks["t4"]["content"] == "Weekly review!"
+
+    def test_new_rule_replaces(self):
+        app = self._app()
+        app.update_details("t4", {"due_string": "every tue"})
+        assert app.services.client.tasks["t4"]["due"]["string"] == "every tue"
+
+    def test_clearing_still_clears(self):
+        app = self._app()
+        client = MagicMock(wraps=app.services.client)
+        app.services.client = client
+        app.update_details("t4", {"due_string": "  "})
+        client.update_task.assert_called_once_with("t4", due_string=todone_core.NO_DATE)
+
+    @pytest.mark.parametrize("task_id, text, match", [
+        ("t6", "wed", "shift the whole series"),
+        ("t4", "next wed", "can't tell which day"),
+        ("t4", "2026-11-01", "into the past"),
+    ])
+    def test_refused_edit_writes_nothing(self, task_id, text, match):
+        app = self._app()
+        fake = app.services.client
+        client = app.services.client = MagicMock(wraps=fake)
+        before = dict(fake.tasks[task_id])
+        with pytest.raises(TodoneError, match=match):
+            app.update_details(task_id, {"due_string": text, "content": "changed", "project_id": "home"})
+        client.update_task.assert_not_called()
+        client.reschedule_recurring.assert_not_called()
+        assert fake.tasks[task_id] == before
+
+    def test_one_off_task_text_goes_to_todoist(self):
+        app = self._app()
+        client = MagicMock(wraps=app.services.client)
+        app.services.client = client
+        app.update_details("t3", {"due_string": " next fri "})
+        client.update_task.assert_called_once_with("t3", due_string="next fri")
+        client.reschedule_recurring.assert_not_called()
+
+
 class TestQuickUpdate:
     def test_returns_a_snapshot_with_the_change(self):
         app = make_app()

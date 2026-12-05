@@ -130,7 +130,9 @@ same logic as the `todoist` CLI.
   pinned date, a `@fixed` drag writes the due date immediately even while planning.
 - Tasks with a time of day can't be dragged (a date-only write would drop the
   time), nor can recurring tasks whose rule would drift; the latter show a lock.
-  Movable recurring tasks move one occurrence via the Sync API.
+  Movable recurring tasks move one occurrence via the Sync API. A date typed in
+  the details form or the title does the same (`due_edit.py`); a new `every …`
+  rule replaces the rule.
 - Dragging within a column does nothing. The tray is a drag source only.
 
 ## Details

@@ -59,7 +59,7 @@ from todoist_cli import paths
 # Real environment variables win over the file (load_dotenv doesn't override).
 load_dotenv(paths.config_dir() / ".env")
 
-from todoist_cli import planner, tracker
+from todoist_cli import due_edit, planner, tracker
 from todoist_cli.client import TodoistClient, TodoistAPIError, is_text_attachment
 
 
@@ -158,6 +158,26 @@ def cmd_create(args: argparse.Namespace) -> None:
     print(f"  URL:      {_task_url(task)}")
 
 
+def _plan_due_edit(client: TodoistClient, task_id: str, due: str | None) -> due_edit.DueEdit:
+    """How `--due` is written: a date for a recurring task moves this occurrence
+    and keeps the rule; anything else goes to Todoist as typed."""
+    if due is None:
+        return due_edit.DueEdit()
+    return due_edit.plan(client.get_task(task_id), due, date.today())
+
+
+def _write_update(client: TodoistClient, task_id: str, edit: due_edit.DueEdit, **fields) -> dict:
+    """Apply the REST fields, then any occurrence move; return the task as it now is."""
+    task: dict | None = None
+    # An occurrence move alone has no REST field, and an empty update is a 400.
+    if any(v is not None for v in fields.values()):
+        task = client.update_task(task_id, **fields)
+    if edit.move_to is not None:
+        due_edit.apply_move(client, task_id, edit)
+        task = client.get_task(task_id)
+    return task
+
+
 def cmd_update(args: argparse.Namespace) -> None:
     labels = [l.strip() for l in args.labels.split(",")] if args.labels else None
     # User-facing priority: 1=highest. API priority: 4=highest. Convert here.
@@ -177,16 +197,19 @@ def cmd_update(args: argparse.Namespace) -> None:
 
     client = _get_client()
     try:
-        task = client.update_task(
+        edit = _plan_due_edit(client, args.task_id, args.due)
+        task = _write_update(
+            client,
             args.task_id,
+            edit,
             content=args.content,
             description=args.description,
             labels=labels,
-            due_string=args.due,
+            due_string=edit.due_string,
             deadline_date=deadline,
             priority=api_priority,
         )
-    except TodoistAPIError as exc:
+    except (TodoistAPIError, due_edit.DueEditError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
 

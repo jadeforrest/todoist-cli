@@ -729,3 +729,95 @@ file = "todoist_cli/todone_core.py"
 old = "            self.draft.forget(task_id, target)"
 new = "            pass"
 label = "move: draft keeps stale dates for a @fixed task written mid-plan"
+
+# --- due_edit: a typed date on a recurring task keeps the rule
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if not due.get(\"is_recurring\") or is_rule(text) or is_no_date(text):"
+new = "    if True:"
+label = "due_edit.plan: always pass text through (the Dec 4 bug: rule replaced by a date)"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if not due.get(\"is_recurring\") or is_rule(text) or is_no_date(text):"
+new = "    if not due.get(\"is_recurring\") or is_no_date(text):"
+label = "due_edit.plan: a new rule is treated as a date"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if not due.get(\"is_recurring\") or is_rule(text) or is_no_date(text):"
+new = "    if not due.get(\"is_recurring\") or is_rule(text):"
+label = "due_edit.plan: 'no date' on a recurring task refused instead of clearing"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if not planner.recurrence_writable(rule):"
+new = "    if False:"
+label = "due_edit.plan: drifting rule moved (shifts the whole series)"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if due.get(\"datetime\"):"
+new = "    if False:"
+label = "due_edit.plan: timed rule moved (drops the time of day)"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if target < today:"
+new = "    if target <= today:"
+label = "due_edit.plan: < -> <= today ('today' refused)"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "        return today + timedelta(days=ahead) if ahead else None"
+new = "        return today + timedelta(days=ahead or 7)"
+label = "occurrence_date: today's weekday read as next week instead of refused"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if this_year is not None and this_year >= today:"
+new = "    if this_year is not None and this_year > today:"
+label = "occurrence_date: month-day equal to today pushed to next year"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "        return today + timedelta(days=n * 7 if m.group(2).startswith(\"week\") else n)"
+new = "        return today + timedelta(days=n)"
+label = "occurrence_date: 'in N weeks' read as days"
+
+[[mutant]]
+file = "todoist_cli/due_edit.py"
+old = "    if edit.move_to is not None:\n        client.reschedule_recurring"
+new = "    if edit.move_to is None:\n        client.reschedule_recurring"
+label = "apply_move: inverted guard"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        if edit.due_string is not None:\n            kwargs[\"due_string\"] = edit.due_string"
+new = "        if \"due_string\" in changes:\n            kwargs[\"due_string\"] = changes[\"due_string\"]"
+label = "todone _write_changes: raw due text sent (rule dropped)"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        due_edit.apply_move(client, task_id, edit)\n        _move_project"
+new = "        _move_project"
+label = "todone _write_changes: occurrence move never written"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        return due_edit.plan(task, changes[\"due_string\"].strip() or NO_DATE, today)"
+new = "        return due_edit.plan(task, changes[\"due_string\"].strip(), today)"
+label = "todone _due_edit: cleared field no longer means 'no date'"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "    if any(v is not None for v in fields.values()):"
+new = "    if True:"
+label = "cmd_update: empty REST update sent for a move alone (Todoist 400s)"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "        due_edit.apply_move(client, task_id, edit)\n        task = client.get_task(task_id)"
+new = "        task = client.get_task(task_id)"
+label = "cmd_update: occurrence move never written"

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
 
-from . import cli, planner, tracker
+from . import cli, due_edit, planner, tracker
 
 BUSY_CACHE_SECONDS = 15 * 60
 NO_DATE = "no date"
@@ -541,9 +541,15 @@ class Todone:
     def _write_changes(self, task_id: str, changes: dict) -> None:
         client = self.services.client
         task = client.get_task(task_id)
+        _, today = self._today()
+        # Planned before anything is written, so a refused date changes nothing.
+        edit = _due_edit(task, changes, today)
         kwargs = _update_kwargs(task, changes)
+        if edit.due_string is not None:
+            kwargs["due_string"] = edit.due_string
         if kwargs:
             client.update_task(task_id, **kwargs)
+        due_edit.apply_move(client, task_id, edit)
         _move_project(client, task, changes)
 
     def add_comment(self, task_id: str, content: str) -> dict:
@@ -764,13 +770,21 @@ def _update_kwargs(task: dict, changes: dict) -> dict:
             kwargs[key] = changes[key]
     if "priority" in changes:
         kwargs["priority"] = 5 - int(changes["priority"])
-    if "due_string" in changes:
-        kwargs["due_string"] = changes["due_string"].strip() or NO_DATE
     if "deadline" in changes:
         _deadline_kwargs(kwargs, changes["deadline"])
     if "size_minutes" in changes:
         _size_kwargs(kwargs, task, int(changes["size_minutes"]))
     return kwargs
+
+
+def _due_edit(task: dict, changes: dict, today: date) -> due_edit.DueEdit:
+    """The due change the form or title asked for; a recurring task keeps its rule."""
+    if "due_string" not in changes:
+        return due_edit.DueEdit()
+    try:
+        return due_edit.plan(task, changes["due_string"].strip() or NO_DATE, today)
+    except due_edit.DueEditError as exc:
+        raise TodoneError(f"{task.get('content', '')!r}: {exc}") from exc
 
 
 def _create_kwargs(changes: dict) -> dict:
