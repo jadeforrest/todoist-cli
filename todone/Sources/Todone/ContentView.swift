@@ -25,8 +25,12 @@ struct ContentView: View {
             }
         }
         .onAppear { model.installKeyMonitor() }
+        .onAppear {
+            // Launched with the planner already open (--planner): fill once the window exists.
+            if model.showPlanner { DispatchQueue.main.async { model.applyPlannerWindow(planner: true) } }
+        }
         .onChange(of: model.showPlanner) { _, planner in
-            resizeWindow(planner: planner)
+            model.applyPlannerWindow(planner: planner)
         }
         .sheet(item: Binding(
             get: { model.detailsTaskId.map(DetailsTarget.init) },
@@ -35,7 +39,8 @@ struct ContentView: View {
             DetailsView(taskId: target.id).environmentObject(model).textSize(model.textSize)
         }
         .onChange(of: model.textSize) { _, _ in
-            resizeWindow(planner: model.showPlanner)
+            // The planner fills the screen; leave that frame alone.
+            if !model.showPlanner { resizeWindow(planner: false) }
         }
     }
 }
@@ -43,7 +48,7 @@ struct ContentView: View {
 private struct DetailsTarget: Identifiable { let id: String }
 
 extension ContentView {
-    /// Narrow for the today view alone, wide enough for the whole planner when it opens.
+    /// The today column's width for the current text size (the planner fills the screen instead).
     func resizeWindow(planner: Bool) {
         guard let window = NSApp.keyWindow, let screen = window.screen else { return }
         let width = WindowLayout.width(planner: planner, dayColumns: model.snapshot?.columns.count ?? 5,

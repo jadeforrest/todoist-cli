@@ -55,7 +55,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func shutdown() { helper?.stop() }
+    /// Where the window was before the planner filled the screen.
+    var plannerWindow = PlannerWindow()
+
+    func shutdown() {
+        helper?.stop()
+        // Quit from the planner: put the window back first so the frame SwiftUI
+        // restores on the next launch is the normal one, not the filled one.
+        applyPlannerWindow(planner: false, animate: false)
+    }
 
     /// The snapshot with pending changes applied: what every list shows.
     var shown: Snapshot? { snapshot.map(pending.apply) }
@@ -294,6 +302,20 @@ final class AppModel: ObservableObject {
     func cancelPlan() async { await run("cancel_plan") }
     func confirmPlan() async { await run("confirm_plan") }
 
+
+    /// The one place the planner's window frame changes: fill the screen when
+    /// it opens, restore the saved frame when it closes (any route).
+    func applyPlannerWindow(planner: Bool, animate: Bool = true) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+              let screen = window.screen ?? NSScreen.main else { return }
+        if planner {
+            let target = plannerWindow.enter(current: window.frame, screen: screen.visibleFrame)
+            if target != window.frame { window.setFrame(target, display: true, animate: animate) }
+        } else if let frame = plannerWindow.leave(screens: NSScreen.screens.map(\.visibleFrame),
+                                                  fallback: screen.visibleFrame) {
+            window.setFrame(frame, display: true, animate: animate)
+        }
+    }
 
     func togglePlanner() {
         showPlanner.toggle()

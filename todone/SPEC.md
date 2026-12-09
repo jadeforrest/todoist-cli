@@ -88,9 +88,17 @@ same logic as the `todoist` CLI.
 
 - When the planner is wider than the window, the whole board (Inbox, Today,
   the day columns and the tray) scrolls sideways.
-- The Planner toggle also resizes the window: wide enough for the whole
-  planner when it opens, back to the today column's width when it closes,
-  keeping the window on screen.
+- The Planner toggle also changes the window frame. Opening the planner saves
+  the window's frame and sets it to the visible frame of the screen the window
+  is on (menu bar and Dock stay visible; this is not macOS full-screen mode).
+  Closing it, by any route (button, ⌘P, menu), restores the saved size and
+  position. Refreshing or re-entering while open keeps the first saved frame.
+  If that frame is no longer on a connected display, the window is moved onto
+  the current screen. Text-size changes leave the filled frame alone while the
+  planner is open. Quitting from the planner restores the frame first, so the
+  next launch doesn't start at the filled size. The decisions are
+  `PlannerWindow` in TodoneCore; the AppKit calls are
+  `AppModel.applyPlannerWindow`.
 - Toggle opens one column per planned day after today, out to
   `horizon_days`, plus an **Unplanned** tray (eligible tasks with no date on a
   shown column: undated Inbox work, deadline-only tasks, and weekend dates when
