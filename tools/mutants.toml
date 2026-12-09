@@ -63,20 +63,20 @@ label = "park: always overwrite (clobbers the dates the packer chose)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)"
-new = "parked[item.id] = beyond if item.deadline is not None else _deadline_parking_day(item.deadline or today, buckets)"
+old = "beyond if item.deadline is None or not days else _deadline_parking_day(item.deadline, days)"
+new = "beyond if item.deadline is not None or not days else _deadline_parking_day(item.deadline or today, days)"
 label = "park: deadline test inverted (deadline work leaves the week, the rest stays)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)"
-new = "parked[item.id] = beyond"
+old = "beyond if item.deadline is None or not days else _deadline_parking_day(item.deadline, days)"
+new = "beyond"
 label = "park: deadline work leaves the week too"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "parked[item.id] = beyond if item.deadline is None else _deadline_parking_day(item.deadline, buckets)"
-new = "parked[item.id] = beyond if item.deadline is None else buckets[-1]"
+old = "beyond if item.deadline is None or not days else _deadline_parking_day(item.deadline, days)"
+new = "beyond if item.deadline is None or not days else days[-1]"
 label = "park: deadline work always on the last day (lands after a deadline inside the horizon)"
 
 [[mutant]]
@@ -155,8 +155,8 @@ label = "create: silently drop the deadline (task created with no commitment dat
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "            due_string=args.due,\n            deadline_date=deadline,\n            priority=api_priority,\n        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Updated task: {task['id']}\")"
-new = "            due_string=deadline,\n            deadline_date=deadline,\n            priority=api_priority,\n        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Updated task: {task['id']}\")"
+old = "            due_string=edit.due_string,\n            deadline_date=deadline,\n"
+new = "            due_string=deadline or edit.due_string,\n            deadline_date=deadline,\n"
 label = "update: deadline overwrites the due date (the exact bug this feature fixes)"
 
 [[mutant]]
@@ -259,26 +259,26 @@ label = "start: the post-reauth retry logs 'now' instead of the tracked interval
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "        if day is not None and buckets and day < buckets[0]:"
-new = "        if day is not None and buckets and day < buckets[0] and False:"
+old = "        if day is not None and days and day < days[0]:"
+new = "        if day is not None and days and day < days[0] and False:"
 label = "pack: drop the overdue-pinned clamp (a missed recurring task vanishes)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "        if day is not None and buckets and day < buckets[0]:"
-new = "        if day is not None and buckets and day > buckets[0]:"
+old = "        if day is not None and days and day < days[0]:"
+new = "        if day is not None and days and day > days[0]:"
 label = "pack: clamp the wrong direction (future pinned work dragged to today)"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "            day = buckets[0]"
-new = "            day = buckets[-1]"
+old = "            day = days[0]"
+new = "            day = days[-1]"
 label = "pack: park overdue pinned work on the last day instead of today"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "            day = buckets[0]"
-new = "            item.due_date = buckets[0]"
+old = "            day = days[0]"
+new = "            item.due_date = days[0]"
 label = "pack: rewrite the pinned item's due date instead of just placing it"
 
 # --- todoist_cli._format_task_row: a pinned row never shows a move arrow -----
@@ -293,10 +293,8 @@ label = "row: show an old -> new arrow for a pinned task the plan never rewrites
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = """        else:
-            # Its day is a weekend, or past the horizon."""
-new = """        elif False:
-            # Its day is a weekend, or past the horizon."""
+old = "        else:\n            # Its day is a weekend (and it isn't @personal), or past the"
+new = "        elif False:\n            # Its day is a weekend (and it isn't @personal), or past the"
 label = "pack: drop pinned work whose day isn't planned (the original silence)"
 
 [[mutant]]
@@ -433,14 +431,14 @@ label = "pack: off-plan recurring tasks vanish"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = 'pinned = bool(due.get("datetime")) or fixed'
-new = 'pinned = bool(due.get("datetime"))'
+old = "pinned = bool(due.get(\"datetime\")) or _has_label(t, FIXED_LABEL)"
+new = "pinned = bool(due.get(\"datetime\"))"
 label = "pinning: @fixed ignored"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "fixed = any(label.lower() == FIXED_LABEL"
-new = "fixed = any(label == FIXED_LABEL"
+old = "return any(label.lower() == name for label in t.get(\"labels\") or [])"
+new = "return any(label == name for label in t.get(\"labels\") or [])"
 label = "pinning: @Fixed no longer matches"
 
 [[mutant]]
@@ -541,7 +539,7 @@ label = "ported update_task: clear_deadline sends nothing"
 
 [[mutant]]
 file = "todoist_cli/todone_core.py"
-old = "    return shown if shown.weekday() < 5 else \"tray\""
+old = "    return shown if shown in columns else \"tray\""
 new = "    return shown"
 label = "todone place: weekend dates get a column instead of the tray"
 

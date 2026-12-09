@@ -224,13 +224,16 @@ def collect(package: Path, sources: str, since: str | None, needle: str | None) 
 
 
 def build(package: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(["swift", "build", "--build-tests"], cwd=package, capture_output=True, text=True)
+    # --disable-sandbox: SwiftPM's own sandbox can't nest inside another (Klod's), and
+    # fails there with "sandbox_apply: Operation not permitted".
+    return subprocess.run(["swift", "build", "--build-tests", "--disable-sandbox"],
+                          cwd=package, capture_output=True, text=True)
 
 
 def test(package: Path, timeout: float) -> subprocess.CompletedProcess | None:
     """The suite's result, or None when it ran past `timeout` (counted as killed)."""
     try:
-        return subprocess.run(["swift", "test", "--skip-build"], cwd=package,
+        return subprocess.run(["swift", "test", "--skip-build", "--disable-sandbox"], cwd=package,
                               capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None
