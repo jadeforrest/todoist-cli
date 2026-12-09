@@ -253,6 +253,7 @@ def test_build_and_test_wrappers(tmp_path, monkeypatch):
     assert sm.test(tmp_path, 5).returncode == 0
     assert sm.test(tmp_path, 0.01) is None
     assert [c[0][:2] for c in calls] == [["swift", "build"], ["swift", "test"], ["swift", "test"]]
+    assert all("--disable-sandbox" in c[0] for c in calls)
 
 
 def test_rerun_keeps_only_survivors_that_still_apply(tmp_path):
