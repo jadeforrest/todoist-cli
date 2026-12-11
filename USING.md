@@ -12,6 +12,9 @@ Pin it to a commit of the main checkout. A relative path breaks inside Klod work
 todoist-cli @ git+file:///Users/jade/Developer/todoist-cli@<commit>
 ```
 
+pip older than about 25 (rss-to-todoist's venv has 24.0) refuses that form. Use
+`git+file:///Users/jade/Developer/todoist-cli@<commit>#egg=todoist-cli` instead, which works on every version.
+
 Requires Python 3.11+, `requests` and `python-dotenv`. After merging, install it into the live
 checkout's venv before the next scheduled run.
 
