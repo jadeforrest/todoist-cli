@@ -7,6 +7,13 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(Markdown.blocks("one\ntwo\n\nthree"), [.paragraph("one\ntwo"), .paragraph("three")])
     }
 
+    func testCopyTextIsTheCommentSourceUnchanged() {
+        let text = "first line\nsecond line\n\n- one\n- two\n\n```\nlet x = 1\n\nlet y = 2\n```\nlast\n"
+        XCTAssertEqual(Markdown.copyText(for: text), text)
+        XCTAssertEqual(Markdown.copyText(for: "a\r\nb"), "a\r\nb")
+        XCTAssertEqual(Markdown.copyText(for: ""), "")
+    }
+
     func testEveryBlockKind() {
         let text = """
         # Title
