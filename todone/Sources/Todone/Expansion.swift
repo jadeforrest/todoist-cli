@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TodoneCore
 
@@ -314,6 +315,7 @@ struct CommentBubble: View {
                 Image(systemName: "person.crop.circle.fill").foregroundStyle(.secondary)
                 if let posted = comment.postedAt { Text(Format.shortDate(posted)).foregroundStyle(.secondary) }
                 Spacer()
+                Button("Copy", action: copy).buttonStyle(.link).help("Copy the comment's text, line breaks included")
                 if let edit { Button("Edit", action: edit).buttonStyle(.link) }
             }
             .appFont(.caption)
@@ -324,6 +326,13 @@ struct CommentBubble: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08)))
+        .contextMenu { Button("Copy comment", action: copy) }
+    }
+
+    /// Drag-selection stops at block boundaries, so Copy puts the whole Markdown source on the clipboard.
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Markdown.copyText(for: comment.content), forType: .string)
     }
 }
 
