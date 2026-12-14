@@ -22,6 +22,10 @@ public enum Markdown {
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 
+    /// What the Copy action puts on the clipboard for a comment: its Markdown
+    /// source exactly as stored, so line breaks and blank lines survive a paste.
+    public static func copyText(for source: String) -> String { source }
+
     public static func blocks(_ text: String) -> [MarkdownBlock] {
         var parser = BlockParser()
         for line in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {

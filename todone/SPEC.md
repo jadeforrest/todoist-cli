@@ -149,6 +149,9 @@ same logic as the `todoist` CLI.
   mon`), deadline (date or none), labels, size, project/section. Size writes the
   native duration if the task has one, otherwise a title hint (`[1h30m]`).
 - Comments: list, add, edit. Attachments are listed with links; not editable.
+  Each comment has a Copy button and a "Copy comment" context-menu item that put its
+  raw Markdown source (line breaks intact) on the clipboard; drag-selection still stops
+  at block boundaries.
 - Laid out as cards on the window background (Description, Schedule,
   Organize, Comments) under a header band tinted with the priority color,
   with boxed fields, flag buttons for priority and filled/outlined label chips.
