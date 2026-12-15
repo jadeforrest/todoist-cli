@@ -1407,3 +1407,41 @@ class TestTodoneClientAdditions:
         client = TodoistClient("test-token", session=session)
         assert [l["name"] for l in client.get_labels()] == ["a", "b"]
         assert session.get.call_args_list[1].kwargs["params"] == {"cursor": "n"}
+
+
+
+# ---------------------------------------------------------------------------
+# TodoistNetworkError: every network failure, and only network failures
+# ---------------------------------------------------------------------------
+
+from todoist_cli.client import TodoistNetworkError  # noqa: E402
+
+
+@pytest.mark.parametrize("exc", [
+    requests.exceptions.ConnectionError("No route to host"),
+    requests.exceptions.ReadTimeout("Read timed out"),
+    requests.exceptions.ConnectTimeout("connect"),
+])
+@pytest.mark.parametrize("call", [
+    lambda c: c._get("/user"),
+    lambda c: c._send_post("/comments", {"x": 1}),
+    lambda c: c.move_task("t1", section_id="s1"),
+    lambda c: c.add_comment("t1", "hi"),
+    lambda c: c.reschedule_recurring("t1", "2026-10-28", "every mon"),
+    lambda c: c.fetch_attachment_text("https://files.todoist.com/a.txt"),
+])
+def test_network_failures_raise_todoist_network_error(exc, call):
+    session = MagicMock()
+    session.get.side_effect = exc
+    session.post.side_effect = exc
+    with pytest.raises(TodoistNetworkError, match="Network error") as info:
+        call(TodoistClient("t", session=session))
+    assert isinstance(info.value, TodoistAPIError) and info.value.__cause__ is exc
+
+
+def test_an_http_error_is_not_a_network_error():
+    session = MagicMock()
+    session.get.return_value = make_mock_response({}, status_code=500)
+    with pytest.raises(TodoistAPIError) as info:
+        TodoistClient("t", session=session)._get("/user")
+    assert not isinstance(info.value, TodoistNetworkError)

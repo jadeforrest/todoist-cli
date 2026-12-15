@@ -36,6 +36,12 @@ class TodoistAPIError(Exception):
     """Raised when the Todoist API returns a non-2xx response."""
 
 
+class TodoistNetworkError(TodoistAPIError):
+    """Raised when Todoist could not be reached or did not answer (DNS, no route, reset, timeout), after the
+    session's own retries. A subclass so callers catching TodoistAPIError are unchanged; a scheduled job can catch
+    this one to skip a run instead of reporting a crash. For a POST the request may still have been applied."""
+
+
 # (connect timeout, read timeout) in seconds. Short connect so an unreachable
 # API fails fast instead of hanging forever; longer read to tolerate
 # slow-but-alive responses.
@@ -96,7 +102,7 @@ class TodoistClient:
         try:
             resp = self._session.get(f"{self.BASE_URL}{path}", params=params)
         except requests.exceptions.RequestException as exc:
-            raise TodoistAPIError(f"Network error on GET {path}: {exc}") from exc
+            raise TodoistNetworkError(f"Network error on GET {path}: {exc}") from exc
         if not resp.ok:
             raise TodoistAPIError(
                 f"Todoist API error {resp.status_code} on GET {path}: {resp.text}"
@@ -127,7 +133,7 @@ class TodoistClient:
         try:
             resp = self._session.post(f"{self.BASE_URL}{path}", **kwargs)
         except requests.exceptions.RequestException as exc:
-            raise TodoistAPIError(f"Network error on POST {path}: {exc}") from exc
+            raise TodoistNetworkError(f"Network error on POST {path}: {exc}") from exc
         if not resp.ok:
             raise TodoistAPIError(
                 f"Todoist API error {resp.status_code} on POST {path}: {resp.text}"
@@ -217,7 +223,7 @@ class TodoistClient:
                 f"{self.BASE_URL}/tasks/{task_id}/move", json=payload
             )
         except requests.exceptions.RequestException as exc:
-            raise TodoistAPIError(
+            raise TodoistNetworkError(
                 f"Network error on POST /tasks/{task_id}/move: {exc}"
             ) from exc
         if not resp.ok:
@@ -278,7 +284,7 @@ class TodoistClient:
         try:
             resp = self._session.get(url, **kwargs)
         except requests.exceptions.RequestException as exc:
-            raise TodoistAPIError(f"Network error fetching attachment: {exc}") from exc
+            raise TodoistNetworkError(f"Network error fetching attachment: {exc}") from exc
         if not resp.ok:
             raise TodoistAPIError(
                 f"Failed to fetch attachment ({resp.status_code}): {url}"
@@ -423,7 +429,7 @@ class TodoistClient:
         try:
             resp = self._session.post(f"{self.BASE_URL}/sync", json={"commands": [command]})
         except requests.exceptions.RequestException as exc:
-            raise TodoistAPIError(f"Network error on POST /sync: {exc}") from exc
+            raise TodoistNetworkError(f"Network error on POST /sync: {exc}") from exc
         if not resp.ok:
             raise TodoistAPIError(f"Todoist API error {resp.status_code} on POST /sync: {resp.text}")
         status = resp.json().get("sync_status", {}).get(command_id)
