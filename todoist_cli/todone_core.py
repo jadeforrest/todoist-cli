@@ -541,6 +541,8 @@ class Todone:
     def _write_changes(self, task_id: str, changes: dict) -> None:
         client = self.services.client
         task = client.get_task(task_id)
+        if "due_string" in changes and planner.is_crm_owned(task):
+            raise TodoneError(f"{task.get('content', '')!r} can't be re-dated: {_CRM_REASON}")
         _, today = self._today()
         # Planned before anything is written, so a refused date changes nothing.
         edit = _due_edit(task, changes, today)
@@ -714,7 +716,12 @@ def _day_key(item: planner.Item, dates: dict[str, date | None]) -> tuple:
     return (dates.get(item.id) or date.max, *_priority_key(item))
 
 
+_CRM_REASON = "crm todo-sync owns this task and resets its due date to the CRM's every hour"
+
+
 def _lock_reason(item: planner.Item) -> str:
+    if item.crm:
+        return _CRM_REASON
     if item.timed:
         return "it has a time of day, which moving it to another day would drop"
     return f"moving one occurrence of {item.recurrence!r} would shift the whole series"

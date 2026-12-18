@@ -431,8 +431,8 @@ label = "pack: off-plan recurring tasks vanish"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "pinned = bool(due.get(\"datetime\")) or _has_label(t, FIXED_LABEL)"
-new = "pinned = bool(due.get(\"datetime\"))"
+old = "pinned = crm or bool(due.get(\"datetime\")) or _has_label(t, FIXED_LABEL)"
+new = "pinned = crm or bool(due.get(\"datetime\"))"
 label = "pinning: @fixed ignored"
 
 [[mutant]]
@@ -702,10 +702,10 @@ label = "duration: create payload unit minute -> day"
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = """        if self.timed:
+old = """        if self.timed or self.crm:
             return False
         return self.recurrence is None or recurrence_writable(self.recurrence)"""
-new = """        if self.timed:
+new = """        if self.timed or self.crm:
             return False
         return self.recurrence is None"""
 label = "hand_movable: drop recurrence check (a drifting @fixed series could be dragged)"
@@ -819,3 +819,52 @@ file = "todoist_cli/cli.py"
 old = "        due_edit.apply_move(client, task_id, edit)\n        task = client.get_task(task_id)"
 new = "        task = client.get_task(task_id)"
 label = "cmd_update: occurrence move never written"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    return (configured or CRM_DEFAULT_LABEL).lower()"
+new = "    return configured.lower()"
+label = "crm_label: no fallback to crm-todos when unset or empty"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    return (configured or CRM_DEFAULT_LABEL).lower()"
+new = "    return (configured or CRM_DEFAULT_LABEL)"
+label = "crm_label: configured name not lowercased (never matches _has_label)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    configured = (env.get(\"CRM_TODO_LABEL\") or \"\").strip().lstrip(\"@\").strip()"
+new = "    configured = (env.get(\"CRM_TODO_LABEL\") or \"\").strip()"
+label = "crm_label: leading @ kept"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        return crm, None\n    pinned = crm or"
+new = "        return False, None\n    pinned = crm or"
+label = "_pinning: dateless CRM task not pinned"
+
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        if self.pinned or self.crm:"
+new = "        if self.pinned:"
+label = "date_writable: CRM task's date written back"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        if self.timed or self.crm:\n            return False\n        return self.recurrence is None or recurrence_writable(self.recurrence)"
+new = "        if self.timed:\n            return False\n        return self.recurrence is None or recurrence_writable(self.recurrence)"
+label = "hand_movable: CRM task can be dragged"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "        if item.crm:\n            continue  # todo-sync owns these tasks: no planner relabels them"
+new = ""
+label = "_pending_label_changes: CRM task relabelled @at-risk"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "        if item.crm:\n            continue  # defence in depth: a hand-built change list must not relabel these"
+new = ""
+label = "_apply_plan: CRM label change written"

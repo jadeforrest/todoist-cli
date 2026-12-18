@@ -202,6 +202,19 @@ def parse_size(task: dict, default_minutes: int) -> int:
 
 FIXED_LABEL = "fixed"
 PERSONAL_LABEL = "personal"
+CRM_DEFAULT_LABEL = "crm-todos"
+
+
+def crm_label(env=os.environ) -> str:
+    """The label `crm todo-sync` owns: $CRM_TODO_LABEL (a set value replaces the
+    default; a leading @ is ignored), else crm-todos. Lowercase, for _has_label."""
+    configured = (env.get("CRM_TODO_LABEL") or "").strip().lstrip("@").strip()
+    return (configured or CRM_DEFAULT_LABEL).lower()
+
+
+def is_crm_owned(task: dict, env=os.environ) -> bool:
+    """Whether `crm todo-sync` owns this task, so no planner may date or relabel it."""
+    return _has_label(task, crm_label(env))
 
 # Rules whose occurrences are anchored to the calendar (a weekday, a day of the
 # month, a month name), so a moved occurrence snaps back to the pattern once
@@ -257,6 +270,9 @@ class Item:
     personal: bool = False
     # Due at a time of day (one of the two ways to be pinned; @fixed is the other).
     timed: bool = False
+    # Owned by `crm todo-sync` (see is_crm_owned): always pinned, and its date and
+    # labels are never written by any planner, by hand included.
+    crm: bool = False
 
     @property
     def soft_recurring(self) -> bool:
@@ -266,7 +282,7 @@ class Item:
     @property
     def date_writable(self) -> bool:
         """Whether a new date from the plan may be written back to Todoist."""
-        if self.pinned:
+        if self.pinned or self.crm:
             return False
         return self.recurrence is None or recurrence_writable(self.recurrence)
 
@@ -275,9 +291,10 @@ class Item:
         """Whether a date the user picks by hand may be written back to Todoist.
 
         @fixed only keeps the planner off a task, so the user can still move it;
-        a time of day can't survive a date-only write, so a timed task can't be.
+        a time of day can't survive a date-only write, so a timed task can't be,
+        and `crm todo-sync` would revert a CRM task's date within the hour.
         """
-        if self.timed:
+        if self.timed or self.crm:
             return False
         return self.recurrence is None or recurrence_writable(self.recurrence)
 
@@ -353,12 +370,14 @@ def _pinning(t: dict) -> tuple[bool, str | None]:
     """Whether a task is pinned, and its recurrence rule (None if one-off).
 
     A time of day can't survive a date-only write, so it always pins; @fixed
-    pins anything with a due date to keep it on.
+    pins anything with a due date to keep it on. A CRM-owned task is pinned with
+    or without a due date: todo-sync rewrites its date, so no plan may.
     """
+    crm = is_crm_owned(t)
     due = t.get("due")
     if not due:
-        return False, None
-    pinned = bool(due.get("datetime")) or _has_label(t, FIXED_LABEL)
+        return crm, None
+    pinned = crm or bool(due.get("datetime")) or _has_label(t, FIXED_LABEL)
     recurrence = (due.get("string") or "") if due.get("is_recurring") else None
     return pinned, recurrence
 
@@ -402,6 +421,7 @@ def build_items(
                 recurrence=recurrence,
                 personal=_has_label(t, PERSONAL_LABEL),
                 timed=bool(due.get("datetime")) if due else False,
+                crm=is_crm_owned(t),
             )
         )
     return items

@@ -59,7 +59,9 @@ todoist update ID [...]
 ```
 
 Installed at `~/.local/bin/todoist` by `ops/install-all.sh`. Don't use the `@crm-todos` label: `crm
-todo-sync` owns it.
+todo-sync` owns it. `todoist plan` and Todone never move, date or relabel those tasks (the label is
+`$CRM_TODO_LABEL` when set; a launchd- or GUI-launched planner may not inherit your shell's value). See
+README "CRM tasks".
 
 ## Testing
 

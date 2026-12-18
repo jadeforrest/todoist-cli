@@ -190,6 +190,16 @@ A task is **pinned** if its due date has a **time of day**, or if it carries the
 
 Use `@fixed` for date-only tasks that have to happen on a particular day.
 
+### CRM tasks (`crm-todos`)
+
+`crm todo-sync` owns tasks labelled **`crm-todos`** and resets their due dates to the CRM's every hour, so a reschedule would only be reverted. Both `todoist plan` and Todone therefore treat them as pinned, with or without a due date:
+- A dated one takes its time on its due date (an overdue one is not rolled forward), and other work is planned around it, so a day can end up over capacity.
+- A dateless one is listed under "Not planned" and never given a date.
+- The `atrisk` label is never added to or removed from them.
+- No write path changes their date: not the plan, not the `e` editor, not a Todone drag (`move`), and not a due-date edit in Todone's details form or quick update (these say why they refuse). Completing them and editing other details still work.
+
+Set **`CRM_TODO_LABEL`** to use another label name; it replaces `crm-todos` (matching ignores case and a leading `@`). A planner run by launchd or launched from the Todone app does not inherit your shell's environment, so set the variable where that process starts (the launchd plist's `EnvironmentVariables`, or `launchctl setenv`) or it falls back to `crm-todos`.
+
 ### Weekends and `@personal`
 
 Saturdays and Sundays are planned too, but they only hold tasks with the **`@personal`** label. Each weekend day has `weekend_personal_minutes` of room (60 by default, set in `plan.toml`), whatever your calendar shows. A day listed in `days_off` gets none. `@personal` tasks can still use weekdays as well: the weekend is extra room, not a requirement. Everything else stays on weekdays. Set `weekend_personal_minutes = 0` to leave weekends out of the plan entirely.
