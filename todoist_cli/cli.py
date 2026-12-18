@@ -1012,7 +1012,7 @@ def _apply_plan(client, items, final_dates, pending_label_changes):
         new_date = final_dates.get(item.id)
         # Pinned (timed or @fixed) tasks are never rewritten, and a recurring
         # one only when its rule can't drift (see planner.recurrence_writable).
-        if item.crm or not item.date_writable or new_date is None or new_date == item.due_date:
+        if not item.date_writable or new_date is None or new_date == item.due_date:  # date_writable refuses CRM tasks
             skipped += 1
             continue
         attempted += 1
