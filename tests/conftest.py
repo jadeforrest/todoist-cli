@@ -44,5 +44,12 @@ socket.socket.connect = _guarded_connect
 
 
 @pytest.fixture(autouse=True)
+def _no_crm_label_override(monkeypatch):
+    # The CRM label is read from the environment; never let the developer's own
+    # CRM_TODO_LABEL change what a test means.
+    monkeypatch.delenv("CRM_TODO_LABEL", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _gog_account(monkeypatch):
     monkeypatch.setenv("GOG_ACCOUNT", TEST_ACCOUNT)

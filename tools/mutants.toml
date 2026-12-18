@@ -819,3 +819,33 @@ file = "todoist_cli/cli.py"
 old = "        due_edit.apply_move(client, task_id, edit)\n        task = client.get_task(task_id)"
 new = "        task = client.get_task(task_id)"
 label = "cmd_update: occurrence move never written"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    return (configured or CRM_DEFAULT_LABEL).lower()"
+new = "    return configured.lower()"
+label = "crm_label: no fallback to crm-todos when unset or empty"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    return (configured or CRM_DEFAULT_LABEL).lower()"
+new = "    return (configured or CRM_DEFAULT_LABEL)"
+label = "crm_label: configured name not lowercased (never matches _has_label)"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    configured = (env.get(\"CRM_TODO_LABEL\") or \"\").strip().lstrip(\"@\").strip()"
+new = "    configured = (env.get(\"CRM_TODO_LABEL\") or \"\").strip()"
+label = "crm_label: leading @ kept"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        return crm, None\n    pinned = crm or"
+new = "        return False, None\n    pinned = crm or"
+label = "_pinning: dateless CRM task not pinned"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "        if item.crm or not item.date_writable or new_date is None"
+new = "        if not item.date_writable or new_date is None"
+label = "_apply_plan: CRM guard removed"
