@@ -10,8 +10,30 @@ public enum WindowLayout {
     public static let todayMinWidth: CGFloat = 380
     public static let todayMaxWidth: CGFloat = 460
 
-    /// Just the today column.
-    public static func narrowWidth(scale: CGFloat = 1) -> CGFloat { 480 * scale }
+    /// The normal (portrait) window's width at the default text size.
+    public static let defaultWidth: CGFloat = 580
+    /// The normal window's default height; it doesn't scale with text size.
+    public static let defaultHeight: CGFloat = 800
+
+    /// The normal window: just the today column.
+    public static func narrowWidth(scale: CGFloat = 1) -> CGFloat { defaultWidth * scale }
+
+    /// Bump when the default size changes again and should be applied once more.
+    public static let migrationVersion = 1
+
+    /// The one-time move of an existing install to the default size. nil when
+    /// already done; otherwise the default-size frame (clamped to `visible`),
+    /// keeping `current`'s top-left corner and pulled back onto the screen.
+    public static func defaultMigrationFrame(migrated: Bool, current: CGRect, visible: CGRect,
+                                             scale: CGFloat = 1) -> CGRect? {
+        if migrated { return nil }
+        let w = min(narrowWidth(scale: scale), visible.width)
+        let h = min(defaultHeight, visible.height)
+        let x = max(visible.minX, min(current.minX, visible.maxX - w))
+        // AppKit's origin is bottom-left: keep the top edge where it was.
+        let top = min(visible.maxY, max(visible.minY + h, current.maxY))
+        return CGRect(x: x, y: top - h, width: w, height: h)
+    }
 
     private static let padding: CGFloat = 16
     private static let gap: CGFloat = 10

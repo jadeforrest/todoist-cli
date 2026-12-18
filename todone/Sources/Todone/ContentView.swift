@@ -26,8 +26,12 @@ struct ContentView: View {
         }
         .onAppear { model.installKeyMonitor() }
         .onAppear {
-            // Launched with the planner already open (--planner): fill once the window exists.
-            if model.showPlanner { DispatchQueue.main.async { model.applyPlannerWindow(planner: true) } }
+            // Once the window exists: apply the one-time default size first, then, if launched
+            // with the planner open (--planner), fill the screen (saving the migrated frame).
+            DispatchQueue.main.async {
+                model.migrateWindowSize()
+                if model.showPlanner { model.applyPlannerWindow(planner: true) }
+            }
         }
         .onChange(of: model.showPlanner) { _, planner in
             model.applyPlannerWindow(planner: planner)

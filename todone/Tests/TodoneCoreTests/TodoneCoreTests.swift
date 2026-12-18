@@ -315,12 +315,58 @@ final class WindowLayoutTests: XCTestCase {
     }
 
     func testDefaultScaleKeepsTheOriginalWidths() {
-        XCTAssertEqual(WindowLayout.narrowWidth(), 480)
+        XCTAssertEqual(WindowLayout.narrowWidth(), 580)
+        XCTAssertEqual(WindowLayout.defaultHeight, 800)
         // inbox 266+21, today 461, board 20 + 6 panels of 266 + 5 gaps
         XCTAssertEqual(WindowLayout.wideWidth(dayColumns: 5), 287 + 461 + 20 + 6 * 266 + 50)
         // Doubled text: panels 500+16, today 920+1; gaps and padding stay put.
         XCTAssertEqual(WindowLayout.wideWidth(dayColumns: 5, scale: 2), 537 + 921 + 20 + 6 * 516 + 50)
-        XCTAssertEqual(WindowLayout.narrowWidth(scale: 2), 960)
+        XCTAssertEqual(WindowLayout.narrowWidth(scale: 2), 1160)
+    }
+
+    func testMigrationIsNilOnceDone() {
+        let current = CGRect(x: 100, y: 200, width: 480, height: 700)
+        XCTAssertNil(WindowLayout.defaultMigrationFrame(migrated: true, current: current, visible: screen))
+    }
+
+    func testMigrationGivesTheDefaultSizeKeepingTheTopLeft() {
+        let current = CGRect(x: 100, y: 500, width: 480, height: 700) // top edge at 1200
+        XCTAssertEqual(WindowLayout.defaultMigrationFrame(migrated: false, current: current, visible: screen),
+                       CGRect(x: 100, y: 400, width: 580, height: 800))
+    }
+
+    func testMigrationScalesWidthButNotHeight() {
+        let current = CGRect(x: 0, y: 500, width: 480, height: 700)
+        let out = WindowLayout.defaultMigrationFrame(migrated: false, current: current, visible: screen, scale: 2)
+        XCTAssertEqual(out?.width, 1160)
+        XCTAssertEqual(out?.height, 800)
+    }
+
+    func testMigrationIsClampedToASmallScreen() {
+        let small = CGRect(x: 0, y: 25, width: 500, height: 600)
+        let current = CGRect(x: 400, y: 0, width: 480, height: 700)
+        let out = WindowLayout.defaultMigrationFrame(migrated: false, current: current, visible: small)!
+        XCTAssertEqual(out, small)
+    }
+
+    /// Property: the migration frame is always inside the visible area and never bigger than the default.
+    func testMigrationStaysInsideTheVisibleArea() {
+        for _ in 0..<1000 {
+            let visible = CGRect(x: CGFloat(Int.random(in: -2000...2000)), y: CGFloat(Int.random(in: -500...500)),
+                                 width: CGFloat(Int.random(in: 300...4000)), height: CGFloat(Int.random(in: 300...2000)))
+            let current = CGRect(x: CGFloat(Int.random(in: -4000...4000)), y: CGFloat(Int.random(in: -3000...3000)),
+                                 width: 480, height: CGFloat(Int.random(in: 200...1500)))
+            let out = WindowLayout.defaultMigrationFrame(migrated: false, current: current, visible: visible)!
+            XCTAssertTrue(visible.contains(out), "\(out) outside \(visible)")
+            XCTAssertLessThanOrEqual(out.width, 580)
+            XCTAssertLessThanOrEqual(out.height, 800)
+        }
+    }
+
+    func testMigrationKeepsTheTopEdgeWhenItFits() {
+        let current = CGRect(x: 50, y: 300, width: 480, height: 600) // top 900
+        let out = WindowLayout.defaultMigrationFrame(migrated: false, current: current, visible: screen)!
+        XCTAssertEqual(out.maxY, 900)
     }
 
     /// Property: bigger text never makes the window narrower, in either mode.
