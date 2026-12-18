@@ -125,10 +125,11 @@ class TestPlanner:
         assert sum(c.minutes for c in result.schedule[day] if c.item.id == "o") == 30
         assert sum(c.minutes for c in result.schedule[day]) == 120
 
-    def test_park_unplaced_skips_hand_built_crm_item(self):
-        it = planner.Item("a", "x", 1, TODAY - timedelta(days=3), None, 30, False, crm=True)
+    def test_park_unplaced_leaves_overdue_crm_task(self):
+        t = crm_task(due_date="2026-12-10")
+        items = build([t])
         buckets = planner.weekday_buckets(TODAY, 6)
-        assert planner.park_unplaced_dates({}, [it], TODAY, buckets) == {}
+        assert planner.park_unplaced_dates({}, items, TODAY, buckets) == {}
 
 
 class TestLabels:

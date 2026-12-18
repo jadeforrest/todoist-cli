@@ -886,7 +886,7 @@ def park_unplaced_dates(
         return parked
     beyond = next_weekday(buckets[-1])
     for item in items:
-        if item.pinned or item.crm or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:
+        if item.pinned or item.recurrence is not None or item.due_date is None or item.due_date > buckets[-1]:
             continue
         current = parked.get(item.id)
         if current is None or current < today:
