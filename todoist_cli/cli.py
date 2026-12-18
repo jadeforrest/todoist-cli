@@ -863,6 +863,8 @@ def _read_busy(account, config, window_start, window_end):
 def _pending_label_changes(items, at_risk_ids, task_labels_by_id):
     changes: list[tuple[planner.Item, list[str], str]] = []
     for item in items:
+        if item.crm:
+            continue  # todo-sync owns these tasks: no planner relabels them
         current = task_labels_by_id.get(item.id, [])
         should_have = item.id in at_risk_ids
         has_label = _AT_RISK_LABEL in current
@@ -892,6 +894,9 @@ def _apply_editor_edits(edited_text, items_by_id, final_dates) -> None:
     for tid in list(edits):
         if tid not in items_by_id:
             print(f"  WARNING: unknown task id '{tid}' in edited plan, ignoring", file=sys.stderr)
+            edits.pop(tid)
+        elif items_by_id[tid].crm:
+            print(f"  WARNING: '{items_by_id[tid].content}' is owned by crm todo-sync; its date is not changed", file=sys.stderr)
             edits.pop(tid)
     for tid, new_date in edits.items():
         if new_date is None:
@@ -1007,7 +1012,7 @@ def _apply_plan(client, items, final_dates, pending_label_changes):
         new_date = final_dates.get(item.id)
         # Pinned (timed or @fixed) tasks are never rewritten, and a recurring
         # one only when its rule can't drift (see planner.recurrence_writable).
-        if not item.date_writable or new_date is None or new_date == item.due_date:
+        if item.crm or not item.date_writable or new_date is None or new_date == item.due_date:
             skipped += 1
             continue
         attempted += 1
@@ -1023,6 +1028,8 @@ def _apply_plan(client, items, final_dates, pending_label_changes):
             print(f"  WARNING: could not update {item.id}: {exc}", file=sys.stderr)
 
     for item, new_labels, _action in pending_label_changes:
+        if item.crm:
+            continue  # defence in depth: a hand-built change list must not relabel these
         attempted += 1
         try:
             client.update_task(item.id, labels=new_labels)
