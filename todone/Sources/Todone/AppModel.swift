@@ -303,10 +303,26 @@ final class AppModel: ObservableObject {
     func confirmPlan() async { await run("confirm_plan") }
 
 
+    /// Once per `WindowLayout.migrationVersion`: move an existing install's window
+    /// (SwiftUI autosaved its old size) to the default size. Runs before the planner
+    /// saves the normal frame, so that restores to the new size.
+    func migrateWindowSize() {
+        let key = "windowSizeMigration"
+        let defaults = UserDefaults.standard
+        let migrated = defaults.integer(forKey: key) >= WindowLayout.migrationVersion
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+              let screen = window.screen ?? NSScreen.main else { return }
+        if let frame = WindowLayout.defaultMigrationFrame(migrated: migrated, current: window.frame,
+                                                          visible: screen.visibleFrame, scale: textSize.scale) {
+            window.setFrame(frame, display: true, animate: false)
+            defaults.set(WindowLayout.migrationVersion, forKey: key)
+        }
+    }
+
     /// The one place the planner's window frame changes: fill the screen when
     /// it opens, restore the saved frame when it closes (any route).
-    func applyPlannerWindow(planner: Bool, animate: Bool = true) {
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+    func applyPlannerWindow(planner: Bool, animate: Bool = true, window target: NSWindow? = nil) {
+        guard let window = target ?? NSApp.keyWindow ?? NSApp.mainWindow,
               let screen = window.screen ?? NSScreen.main else { return }
         if planner {
             let target = plannerWindow.enter(current: window.frame, screen: screen.visibleFrame)

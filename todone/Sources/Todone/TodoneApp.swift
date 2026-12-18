@@ -16,7 +16,13 @@ struct TodoneApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     model.shutdown()
                 }
+                // Closing the window from the planner: by quit time there is no key window to
+                // restore, and SwiftUI would autosave the filled frame.
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+                    model.applyPlannerWindow(planner: false, animate: false, window: note.object as? NSWindow)
+                }
         }
+        .defaultSize(width: WindowLayout.defaultWidth, height: WindowLayout.defaultHeight)
         .commands {
             // Replaces New Window: Todone is one window.
             CommandGroup(replacing: .newItem) {

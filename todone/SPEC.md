@@ -84,6 +84,18 @@ same logic as the `todoist` CLI.
   first. Each running timer shows in the header with a stop button; right-click
   to discard without logging. Timers live in the helper's memory; quitting mid-timer loses them.
 
+## Window size
+
+- The normal window is portrait: 580×800 by default, still resizable (minimum
+  460×500). The width scales with the text size (1160 at 2×) and is clamped to
+  the screen; the height does not scale. Constants: `WindowLayout.defaultWidth`
+  and `defaultHeight`, used for the `WindowGroup`'s `defaultSize`.
+- SwiftUI autosaves the frame, so each install is moved to the default size once
+  (`WindowLayout.defaultMigrationFrame`, flag `windowSizeMigration` in
+  `UserDefaults`, versioned by `WindowLayout.migrationVersion`) on first
+  appearance, before the planner saves the normal frame. After that the user's
+  own resizing is kept. A text-size change in normal mode still sets the width.
+
 ## Planner mode
 
 - When the planner is wider than the window, the whole board (Inbox, Today,
@@ -95,8 +107,9 @@ same logic as the `todoist` CLI.
   position. Refreshing or re-entering while open keeps the first saved frame.
   If that frame is no longer on a connected display, the window is moved onto
   the current screen. Text-size changes leave the filled frame alone while the
-  planner is open. Quitting from the planner restores the frame first, so the
-  next launch doesn't start at the filled size. The decisions are
+  planner is open. Quitting from the planner, or closing the window while it is
+  open, restores the frame first, so the next launch doesn't start at the
+  filled size. The decisions are
   `PlannerWindow` in TodoneCore; the AppKit calls are
   `AppModel.applyPlannerWindow`.
 - Toggle opens one column per planned day after today, out to
