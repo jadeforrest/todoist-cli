@@ -225,6 +225,48 @@ final class DetailChangesTests: XCTestCase {
     }
 }
 
+final class MovedTaskTests: XCTestCase {
+    private func decode(_ json: String) throws -> MovedTask {
+        try Decoding.decode(MovedTask.self, from: Data(json.utf8))
+    }
+
+    func testDecodesLateTask() throws {
+        let m = try decode("""
+            {"id":"1","title":"Ship","original":"2026-07-31","original_kind":"deadline",
+             "new_date":"2026-08-03","days_late":3,"reason":"no free time before Aug 3"}
+            """)
+        XCTAssertEqual(m.id, "1")
+        XCTAssertEqual(m.originalLabel, "deadline \(Format.shortDate("2026-07-31"))")
+        XCTAssertEqual(m.newLabel, Format.shortDate("2026-08-03"))
+        XCTAssertEqual(m.lateLabel, "3 days late")
+    }
+
+    func testOneDayAndNoSlot() throws {
+        let one = try decode("""
+            {"id":"1","title":"T","original":"2026-07-30","original_kind":"due",
+             "new_date":"2026-07-31","days_late":1,"reason":"r"}
+            """)
+        XCTAssertEqual(one.lateLabel, "1 day late")
+        let none = try decode("""
+            {"id":"2","title":"T","original":"2026-07-30","original_kind":"due",
+             "new_date":null,"days_late":null,"reason":"r"}
+            """)
+        XCTAssertEqual(none.newLabel, "no slot")
+        XCTAssertEqual(none.lateLabel, "")
+    }
+
+    func testSnapshotWithoutMovedStillDecodes() throws {
+        let json = """
+            {"now":"","today":"2026-11-16","planning":false,"calendar_error":null,"calendar_reauth":null,
+             "today_column":{"date":"2026-11-16","capacity_minutes":null,"capacity_overridden":false,
+             "planned_minutes":0,"task_count":0},"overdue":[],"today_tasks":[],"columns":[],"tray":[],
+             "inbox":[],"timers":[],"projects":[]}
+            """
+        let snap = try Decoding.decode(Snapshot.self, from: Data(json.utf8))
+        XCTAssertNil(snap.moved)
+    }
+}
+
 final class DecodingTests: XCTestCase {
     func testColumnWithoutPersonalOnlyStillDecodes() throws {
         let json = #"{"date": "2026-11-21", "capacity_minutes": 60, "capacity_overridden": false, "planned_minutes": 0, "task_count": 0}"#

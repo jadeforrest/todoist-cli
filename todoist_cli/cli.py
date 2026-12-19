@@ -718,6 +718,15 @@ def _date_change(item: "planner.Item", final_dates: dict) -> str:
     return ""
 
 
+def _format_moved(m: "planner.MovedTask") -> str:
+    """One "Moved out of view" line: title, the date it was meant for, where it went."""
+    was = f"{m.original_kind} {tracker.format_date(m.original)}"
+    if m.new_date is None:
+        return f"{m.title} ({was}) -> no slot -- {m.reason}"
+    unit = "day" if m.days_late == 1 else "days"
+    return f"{m.title} ({was}) -> {tracker.format_date(m.new_date)}, {m.days_late} {unit} late -- {m.reason}"
+
+
 def _print_schedule(
     result: "planner.PlanResult",
     buckets: list,
@@ -726,6 +735,7 @@ def _print_schedule(
     today: date,
     *,
     color: bool = False,
+    moved: "list[planner.MovedTask] | None" = None,
 ) -> None:
     for day in buckets:
         print(f"\n{day.strftime('%A, %B %-d')}:")
@@ -749,6 +759,11 @@ def _print_schedule(
         print("\nAt risk:")
         for item in sorted(result.at_risk, key=lambda i: i.sort_key()):
             print(f"   {_format_task_row(item, final_dates, today, color=color)}")
+
+    if moved:
+        print("\nMoved out of view:")
+        for m in moved:
+            print(f"   {_format_moved(m)}")
 
     if result.unplanned:
         print("\nNot planned (due on a day this plan doesn't cover):")
@@ -909,6 +924,7 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
     """Show the schedule until the user approves it; return the final dates."""
     earliest = planner.earliest_scheduled_dates(result, buckets)
     final_dates = dict(earliest)
+    moved = planner.moved_out_of_view(items, result, buckets)
     while True:
         # Re-applied every pass, not once up front: the editor branch pops a
         # date for every `-`, and an overdue task left behind that way still
@@ -917,7 +933,7 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
         # since it was re-dated rather than scheduled.
         final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets)
 
-        _print_schedule(result, buckets, earliest, final_dates, today, color=interactive)
+        _print_schedule(result, buckets, earliest, final_dates, today, color=interactive, moved=moved)
 
         choice = _read_choice(args.yes)
         if choice in ("q", "quit"):

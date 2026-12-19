@@ -99,8 +99,9 @@ What happens on a run:
    - `(recurring)`: one occurrence moves.
    - `(recurring, plan only)`: it moves in this plan, but its date in Todoist is left alone.
 
-   Below the days, three more sections may appear:
+   Below the days, more sections may appear:
    - **At risk**: tasks that don't fit before their date, or that finish after their deadline.
+   - **Moved out of view**: tasks the plan places after their deadline (or due date, if they have no deadline), or can't place at all, each with the original date, the new date or "no slot", how many days late, and why. It is shown only when something moved, and changes nothing: dates are still written as before. Todone shows the same list in its Planner mode.
    - **Not planned**: pinned or recurring work on a weekend (unless it's `@personal`) or past the horizon, with the reason.
    - **Not scheduled**: a count of undated or far-off work that didn't fit.
 5. **Approve, edit or quit.** `e` opens the plan in `$VISUAL`/`$EDITOR` as a tab-separated list with one task per line. Change the date column to move a task, or set it to `-` to leave the task's date alone.

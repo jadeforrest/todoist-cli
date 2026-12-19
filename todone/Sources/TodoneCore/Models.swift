@@ -21,6 +21,35 @@ public struct Snapshot: Decodable, Sendable, Equatable {
     public var result: ApplyResult?
     /// Every project, for `#Project` in the title editor.
     public var projects: [Project]
+    /// While planning: tasks the plan moves out of view (after their deadline or
+    /// due date, or with no slot). Optional so an older helper's snapshot still decodes.
+    public var moved: [MovedTask]?
+}
+
+/// A task the plan couldn't keep within its own date (planner.MovedTask).
+public struct MovedTask: Decodable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    /// The deadline if the task has one, else its due date.
+    public var original: String
+    /// "deadline" or "due".
+    public var originalKind: String
+    /// Nil when the plan found no slot at all.
+    public var newDate: String?
+    public var daysLate: Int?
+    public var reason: String
+
+    /// "deadline Nov 17" / "due Nov 17".
+    public var originalLabel: String { "\(originalKind) \(Format.shortDate(original))" }
+
+    /// "Nov 24" or "no slot".
+    public var newLabel: String { newDate.map { Format.shortDate($0) } ?? "no slot" }
+
+    /// "3 days late", "1 day late", or "" without a slot.
+    public var lateLabel: String {
+        guard let days = daysLate else { return "" }
+        return "\(days) \(days == 1 ? "day" : "days") late"
+    }
 }
 
 public struct Column: Decodable, Sendable, Equatable, Identifiable {

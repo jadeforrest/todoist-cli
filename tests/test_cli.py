@@ -1897,8 +1897,11 @@ class TestPlan:
                 cli.main()
         out = capsys.readouterr().out
         assert "At risk:" in out
-        # Once under its scheduled day, once under At risk.
-        assert out.count("Big late thing") == 2
+        # Once under its scheduled day, once under At risk, and once under
+        # Moved out of view (it finishes a day after its deadline).
+        assert out.count("Big late thing") == 3
+        assert "Moved out of view:" in out
+        assert "1 day late" in out
 
     def test_at_risk_task_gets_atrisk_label_applied(self, tmp_path):
         stdin_p, stdout_p = _interactive()
