@@ -74,7 +74,7 @@ struct Board: View {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 0) {
                         TaskPanel(title: "Inbox", note: "Inbox tasks outside its sections. Drag onto a day.",
-                                  tasks: snapshot.inbox)
+                                  tasks: snapshot.inbox, key: ManualOrder.inbox)
                             .padding(10)
                             .id(BoardColumn.inbox)
                         Divider()
@@ -85,7 +85,7 @@ struct Board: View {
                         HStack(alignment: .top, spacing: 10) {
                             ForEach(snapshot.columns) { DayColumnView(column: $0).id(BoardColumn.day($0.date)) }
                             TaskPanel(title: "Unplanned", note: "No date, deadline only, or a day with no column. Drag onto a day.",
-                                      tasks: snapshot.tray, dashed: true)
+                                      tasks: snapshot.tray, key: ManualOrder.tray, dashed: true)
                                 .id(BoardColumn.tray)
                         }
                         .padding(10)
