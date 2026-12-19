@@ -66,7 +66,12 @@ final class AppModel: ObservableObject {
     }
 
     /// The snapshot with pending changes applied: what every list shows.
-    var shown: Snapshot? { snapshot.map(pending.apply) }
+    /// The manual card order is laid over it last; see `ManualOrder`. The snapshot
+    /// itself is never reordered, so every refresh keeps the order.
+    var shown: Snapshot? { snapshot.map { manualOrder.apply(to: pending.apply(to: $0)) } }
+
+    /// Card order set with ⌥↑/⌥↓ or by dragging. In memory only: gone on relaunch.
+    @Published var manualOrder = ManualOrder()
 
     private func start() async {
         await refresh()
@@ -120,6 +125,7 @@ final class AppModel: ObservableObject {
     }
 
     func move(_ taskId: String, to day: String) async {
+        manualOrder.forget(taskId)  // it lands at the default spot in its new list
         pending.syncing.insert(taskId)
         await run("move", ["task_id": taskId, "day": day])
         pending.syncing.remove(taskId)
