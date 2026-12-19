@@ -112,6 +112,8 @@ public enum Navigation {
 /// What a key press on the board means.
 public enum KeyCommand: Equatable, Sendable {
     case next, previous, toggle, edit, collapse
+    /// ⌥↑ / ⌥↓: move the selected card within its list.
+    case moveUp, moveDown
     case priority(Int)
 
     public static let returnKey: UInt16 = 36
@@ -121,9 +123,17 @@ public enum KeyCommand: Equatable, Sendable {
     public static let upKey: UInt16 = 126
 
     /// nil for keys the board leaves alone, and for any ⌘, ⌃ or ⌥ combination
-    /// (those belong to the menus).
-    public static func from(keyCode: UInt16, characters: String?, modified: Bool) -> KeyCommand? {
-        if modified { return nil }
+    /// (those belong to the menus) except ⌥↑ and ⌥↓ alone, which reorder.
+    /// `modified` is true when ⌘, ⌃ or ⌥ is held; `optionOnly` when ⌥ is the only one of them.
+    public static func from(keyCode: UInt16, characters: String?, modified: Bool, optionOnly: Bool = false) -> KeyCommand? {
+        if modified {
+            guard optionOnly else { return nil }
+            switch keyCode {
+            case upKey: return .moveUp
+            case downKey: return .moveDown
+            default: return nil
+            }
+        }
         switch keyCode {
         case returnKey, enterKey: return .toggle
         case escapeKey: return .collapse
@@ -192,11 +202,19 @@ public struct BoardState: Equatable, Sendable {
         public var unfolded: String?
         /// A priority to write.
         public var priority: PriorityChange?
+        /// A card to move one step in its list (-1 up, +1 down).
+        public var reorder: ReorderChange?
 
         public static let ignored = Outcome(handled: false)
         public static let handled = Outcome()
+        public static func reorder(_ id: String, _ delta: Int) -> Outcome { Outcome(reorder: ReorderChange(id: id, delta: delta)) }
         public static func unfolded(_ id: String) -> Outcome { Outcome(unfolded: id) }
         public static func priority(_ id: String, _ p: Int) -> Outcome { Outcome(priority: PriorityChange(id: id, priority: p)) }
+    }
+
+    public struct ReorderChange: Equatable, Sendable {
+        public var id: String
+        public var delta: Int
     }
 
     public struct PriorityChange: Equatable, Sendable {
@@ -226,7 +244,7 @@ public struct BoardState: Equatable, Sendable {
         case .next: selected = Navigation.step(order, from: selected, by: 1)
         case .previous: selected = Navigation.step(order, from: selected, by: -1)
         case .collapse: collapse()
-        case .toggle, .edit, .priority: return act(command, order: order)
+        case .toggle, .edit, .priority, .moveUp, .moveDown: return act(command, order: order)
         }
         return .handled
     }
@@ -240,6 +258,8 @@ public struct BoardState: Equatable, Sendable {
         guard let id = selected, order.contains(id) else { return .ignored }
         switch command {
         case .priority(let p): return .priority(id, p)
+        case .moveUp: return .reorder(id, -1)
+        case .moveDown: return .reorder(id, 1)
         case .edit:
             editing = id
             return expanded.insert(id).inserted ? .unfolded(id) : .handled

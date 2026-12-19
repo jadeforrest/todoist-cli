@@ -95,6 +95,11 @@ struct SelectionScrollView<Content: View>: View {
                     guard let id else { return }
                     withAnimation(.snappy) { proxy.scrollTo(id) }
                 }
+                // A reordered card stays in view where it landed.
+                .onChange(of: model.manualOrder) { _, _ in
+                    guard let id = model.selectedId else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(id) }
+                }
         }
     }
 }
