@@ -74,11 +74,15 @@ class Draft:
     # one dragged elsewhere is spread from its new day instead.
     chunks: dict[str, dict[date, int]] = field(default_factory=dict)
     proposed_dates: dict[str, date] = field(default_factory=dict)
+    # What the plan moves out of view (planner.moved_out_of_view), as the JSON
+    # the app shows in its Moved column.
+    moved: list[dict] = field(default_factory=list)
 
     def forget(self, task_id: str, new_date: date) -> None:
         """Drop the plan's own dates for a task whose due date was just written as `new_date`."""
         for dates in (self.final_dates, self.proposed_dates, self.chunks):
             dates.pop(task_id, None)
+        self.moved = [m for m in self.moved if m["id"] != task_id]
         self.original_dates[task_id] = new_date
 
 
@@ -221,6 +225,8 @@ class Todone:
             "now": now.isoformat(),
             "today": today.isoformat(),
             "planning": self.draft is not None,
+            # Added for the Moved column; empty outside planning.
+            "moved": self.draft.moved if self.draft is not None else [],
             "calendar_error": self.calendar_error,
             "calendar_reauth": self.calendar_reauth,
             "today_column": self._column(today, today_ids, capacity, minutes_on(today)),
@@ -412,6 +418,7 @@ class Todone:
             at_risk_ids={i.id for i in result.at_risk},
             chunks=schedule_chunks(result),
             proposed_dates=dict(final),
+            moved=[m.as_dict() for m in planner.moved_out_of_view(items, result, buckets)],
         )
         return self.snapshot()
 
