@@ -57,6 +57,9 @@ same logic as the `todoist` CLI.
   the check fills and bounces, the card fades and slides out, and a spinner
   marks anything still on its way to Todoist. If the call fails, the card goes
   back to how Todoist has it and the error shows in the banner.
+- While planning, dragging an unpinned task to another day moves its card at
+  once (it only edits the proposal) and the helper's snapshot replaces it; a
+  failure puts it back. Pinned and `@fixed` drags write to Todoist, so they wait.
 
 ## Keyboard
 

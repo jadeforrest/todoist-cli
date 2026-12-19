@@ -119,7 +119,23 @@ final class AppModel: ObservableObject {
         await run("refresh", ["force_calendar": forceCalendar])
     }
 
+    /// While planning, a drag only edits the proposal, so the card moves at once
+    /// and the helper's snapshot replaces it (or, on failure, the card goes back).
+    /// Other drags write to Todoist, so they wait for the answer.
     func move(_ taskId: String, to day: String) async {
+        if let snap = snapshot, snap.movesOptimistically(taskId, to: day) {
+            let title = taskTitle(taskId)
+            withAnimation(.snappy) {
+                pending.moves[taskId] = day
+                pending.syncing.insert(taskId)
+            }
+            let outcome = await result("move", ["task_id": taskId, "day": day])
+            withAnimation(.snappy) {
+                finish(outcome, failure: "Couldn't move “\(title)”")
+                pending.settle(taskId)
+            }
+            return
+        }
         pending.syncing.insert(taskId)
         await run("move", ["task_id": taskId, "day": day])
         pending.syncing.remove(taskId)
