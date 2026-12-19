@@ -805,6 +805,49 @@ class TestMoveNoop:
         app.move("t3", "2026-11-16")
         client.update_task.assert_not_called()
 
+    def test_planning_move_makes_no_client_write_and_keeps_other_drafts(self):
+        client = todone_fake.sample_data(MONDAY)
+        app = make_app(client=client)
+        app.refresh()
+        app.propose_plan()
+        client.update_task = MagicMock()
+        others = {k: v for k, v in app.draft.final_dates.items() if k != "t3"}
+        app.move("t3", "2026-11-23")
+        client.update_task.assert_not_called()
+        assert app.draft.final_dates["t3"] == date(2026, 11, 23)
+        assert {k: v for k, v in app.draft.final_dates.items() if k != "t3"} == others
+
+    def test_planning_move_to_past_is_refused_and_leaves_draft(self):
+        app = make_app()
+        app.refresh()
+        app.propose_plan()
+        before = dict(app.draft.final_dates)
+        with pytest.raises(TodoneError, match="past"):
+            app.move("t3", "2026-11-15")
+        assert app.draft.final_dates == before
+
+    def test_fixed_move_while_planning_writes_once(self):
+        client = todone_fake.sample_data(MONDAY)
+        app = make_app(client=client)
+        app.refresh()
+        app.propose_plan()
+        real = client.update_task
+        client.update_task = MagicMock(side_effect=real)
+        app.move("t8", "2026-11-20")
+        assert client.update_task.call_count == 1
+
+    def test_cancel_clears_draft_without_writing(self):
+        client = todone_fake.sample_data(MONDAY)
+        app = make_app(client=client)
+        app.refresh()
+        app.propose_plan()
+        app.move("t3", "2026-11-23")
+        client.update_task = MagicMock()
+        snap = app.cancel_plan()
+        assert app.draft is None and not snap["planning"]
+        client.update_task.assert_not_called()
+        assert client.tasks["t3"]["due"]["date"] == "2026-11-16"
+
     def test_same_day_drop_of_locked_task_is_quiet(self):
         app = make_app()
         app.refresh()

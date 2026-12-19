@@ -24,10 +24,14 @@ public struct PendingEdits: Equatable, Sendable {
     /// Any call in flight for the task (shows a spinner on its card).
     public var syncing: Set<String> = []
     public var edits: [String: TaskEdit] = [:]
+    /// Planning drags shown on their new day (task id to day) until the helper answers.
+    public var moves: [String: String] = [:]
 
     public init() {}
 
-    public var isEmpty: Bool { completing.isEmpty && hidden.isEmpty && syncing.isEmpty && edits.isEmpty }
+    public var isEmpty: Bool {
+        completing.isEmpty && hidden.isEmpty && syncing.isEmpty && edits.isEmpty && moves.isEmpty
+    }
 
     /// Drop everything recorded for `id`.
     public mutating func settle(_ id: String) {
@@ -35,6 +39,7 @@ public struct PendingEdits: Equatable, Sendable {
         hidden.remove(id)
         syncing.remove(id)
         edits[id] = nil
+        moves[id] = nil
     }
 
     /// The snapshot as the cards should show it: hidden tasks (and subtasks)
@@ -42,6 +47,7 @@ public struct PendingEdits: Equatable, Sendable {
     public func apply(to snapshot: Snapshot) -> Snapshot {
         if isEmpty { return snapshot }
         var snap = snapshot
+        for (id, day) in moves.sorted(by: { $0.key < $1.key }) { snap = snap.placing(id, on: day) }
         snap.overdue = tasks(snap.overdue)
         snap.todayTasks = tasks(snap.todayTasks)
         snap.tray = tasks(snap.tray)
@@ -258,5 +264,46 @@ public enum BoardColumn: Hashable, Sendable {
         let lists: [(BoardColumn, [TaskItem])] = [(.today, snapshot.overdue + snapshot.todayTasks), (.inbox, snapshot.inbox)]
             + snapshot.columns.map { (.day($0.date), $0.tasks ?? []) } + [(.tray, snapshot.tray)]
         return lists.first { $0.1.contains { $0.id == id } }?.0
+    }
+}
+
+extension Snapshot {
+    /// The task as the cards hold it, wherever it first appears.
+    public func card(_ id: String) -> TaskItem? { allTasks.first { $0.id == id } }
+
+    /// True when dragging `id` to `day` only edits the proposal while planning, so
+    /// the card can move at once: planning, movable, not pinned (a pinned drag
+    /// writes to Todoist), not already on that day, and not into the past.
+    public func movesOptimistically(_ id: String, to day: String) -> Bool {
+        guard planning, day >= today, let task = card(id) else { return false }
+        return task.movable && !task.pinned && task.dueDate != day
+    }
+
+    /// This snapshot with `id` shown on `day`: out of whichever list held it, into
+    /// that day's column (or Today). A day off the board just drops the card; the
+    /// helper's snapshot replaces all of this when it answers.
+    public func placing(_ id: String, on day: String) -> Snapshot {
+        guard var task = card(id) else { return self }
+        task.dueDate = day
+        task.moved = day != task.originalDueDate
+        task.overdue = false
+        var snap = self
+        let keep = { (list: [TaskItem]) in list.filter { $0.id != id } }
+        snap.overdue = keep(overdue)
+        snap.todayTasks = keep(todayTasks)
+        snap.tray = keep(tray)
+        snap.inbox = inbox.map { $0.id == id ? task : $0 }
+        snap.columns = columns.map { column in
+            var column = column
+            if var tasks = column.tasks {
+                tasks = keep(tasks)
+                if column.date == day { tasks.append(task) }
+                column.tasks = tasks
+                column.taskCount = tasks.count
+            }
+            return column
+        }
+        if day == today { snap.todayTasks.append(task) }
+        return snap
     }
 }
