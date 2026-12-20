@@ -121,6 +121,8 @@ public enum KeyCommand: Equatable, Sendable {
     /// ⌥↑ / ⌥↓: move the selected card within its list.
     case moveUp, moveDown
     case priority(Int)
+    /// ?: show the shortcut overview.
+    case help
 
     public static let returnKey: UInt16 = 36
     public static let enterKey: UInt16 = 76
@@ -151,6 +153,7 @@ public enum KeyCommand: Equatable, Sendable {
         case "j": return .next
         case "k": return .previous
         case "e": return .edit
+        case "?": return .help
         case let digit? where ["1", "2", "3", "4"].contains(digit): return .priority(Int(digit)!)
         default: return nil
         }
@@ -199,6 +202,8 @@ public struct BoardState: Equatable, Sendable {
     public var selected: String?
     public var expanded: Set<String>
     public var editing: String?
+    /// The shortcut overview is showing; it swallows keys until one dismisses it.
+    public var help = false
 
     /// What a key did, beyond changing the state.
     public struct Outcome: Equatable, Sendable {
@@ -228,7 +233,8 @@ public struct BoardState: Equatable, Sendable {
         public var priority: Int
     }
 
-    public init(selected: String? = nil, expanded: Set<String> = [], editing: String? = nil) {
+    public init(selected: String? = nil, expanded: Set<String> = [], editing: String? = nil, help: Bool = false) {
+        self.help = help
         self.selected = selected
         self.expanded = expanded
         self.editing = editing
@@ -245,8 +251,21 @@ public struct BoardState: Equatable, Sendable {
         return true
     }
 
+    /// A key press on the board, `command` nil when it isn't one of the board's keys.
+    /// While help shows, any key (bound or not) only dismisses it: nothing else acts,
+    /// and the selection and unfolded cards stay as they were.
+    public mutating func press(_ command: KeyCommand?, order: [String]) -> Outcome {
+        if help {
+            help = false
+            return .handled
+        }
+        guard let command else { return .ignored }
+        return handle(command, order: order)
+    }
+
     public mutating func handle(_ command: KeyCommand, order: [String]) -> Outcome {
         switch command {
+        case .help: help = true
         case .next: selected = Navigation.step(order, from: selected, by: 1)
         case .previous: selected = Navigation.step(order, from: selected, by: -1)
         case .collapse: collapse()

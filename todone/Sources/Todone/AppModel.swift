@@ -26,6 +26,8 @@ final class AppModel: ObservableObject {
     /// The New Task (⌘N) and Log (⌘L) popovers in the header.
     @Published var addingTask = false
     @Published var loggingTime = false
+    /// The ? shortcut overview.
+    @Published var showingHelp = false
     /// Chosen from the View menu; remembered between launches.
     @Published var textSize = TextSize(stored: UserDefaults.standard.string(forKey: "textSize")) {
         didSet { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") }
@@ -236,8 +238,9 @@ final class AppModel: ObservableObject {
     // MARK: - Unfolding
 
     private var board: BoardState {
-        get { BoardState(selected: selectedId, expanded: expanded, editing: editingTitleId) }
+        get { BoardState(selected: selectedId, expanded: expanded, editing: editingTitleId, help: showingHelp) }
         set {
+            showingHelp = newValue.help
             selectedId = newValue.selected
             expanded = newValue.expanded
             editingTitleId = newValue.editing
@@ -284,19 +287,21 @@ final class AppModel: ObservableObject {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        guard let window = event.window, window === NSApp.mainWindow, window.attachedSheet == nil,
-              !(window.firstResponder is NSText)
+        guard KeyGate.accepts(isMainWindow: event.window != nil && event.window === NSApp.mainWindow,
+                              sheetOpen: event.window?.attachedSheet != nil,
+                              typing: event.window?.firstResponder is NSText)
         else { return false }
         let held = event.modifierFlags.intersection([.command, .control, .option])
-        guard let command = KeyCommand.from(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
-                                            modified: !held.isEmpty, optionOnly: held == .option)
-        else { return false }
+        let command = KeyCommand.from(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                                      modified: !held.isEmpty, optionOnly: held == .option)
+        // A ⌘ shortcut still reaches the menu, but it too closes the help.
+        if showingHelp, held.contains(.command) { showingHelp = false; return false }
         return perform(command)
     }
 
-    func perform(_ command: KeyCommand) -> Bool {
+    func perform(_ command: KeyCommand?) -> Bool {
         var state = board
-        let outcome = state.handle(command, order: visibleOrder)
+        let outcome = state.press(command, order: visibleOrder)
         withAnimation(.snappy(duration: 0.2)) { board = state }
         if let id = outcome.unfolded { Task { await loadComments(id) } }
         if let change = outcome.priority { Task { await setPriority(change.id, change.priority) } }

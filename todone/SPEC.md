@@ -69,6 +69,11 @@ same logic as the `todoist` CLI.
   pass through while typing, in sheets and popovers, and with ⌘/⌃/⌥, except
   ⌥↑/⌥↓, which move the selected card up or down within its own list (nothing
   happens at either end; the card stays selected and in view).
+- `?` opens an overview of every shortcut, grouped; any key (or a click) closes
+  it and nothing else acts meanwhile. The list is `Shortcuts.all`
+  (`TodoneCore/Shortcuts.swift`), the one table the overlay shows and tests
+  check against `KeyCommand.from`; add a binding there too. `?` typed into a
+  text field is just a character. The window's bottom edge shows a `? help` hint.
 
 ## Reordering cards
 
