@@ -67,6 +67,7 @@ public struct ManualOrder: Equatable, Sendable {
 
     /// Drop `id` just before `target` in the list `key`. `snapshot` is the displayed one.
     public mutating func move(_ id: String, before target: String, key: String, in snapshot: Snapshot, planner: Bool) {
+        // Mutant first -> last is equivalent: list keys are unique, so only one matches.
         guard let list = Self.lists(snapshot, planner: planner).first(where: { $0.key == key }) else { return }
         let ids = list.tasks.map(\.id)
         let moved = ListOrder.move(ids, id, before: target)

@@ -88,6 +88,12 @@ final class ManualOrderTests: XCTestCase {
                      inbox: [makeTask("t2"), makeTask("i1")])
     }
 
+    func testListsInReadingOrder() {
+        XCTAssertEqual(ManualOrder.lists(snap(), planner: false).map(\.key), ["overdue", "today"])
+        XCTAssertEqual(ManualOrder.lists(snap(), planner: true).map(\.key),
+                       ["inbox", "overdue", "today", "day:" + snap().columns[0].date, "tray"])
+    }
+
     func testNoOrderLeavesSnapshotAlone() {
         XCTAssertEqual(ManualOrder().apply(to: snap()), snap())
     }

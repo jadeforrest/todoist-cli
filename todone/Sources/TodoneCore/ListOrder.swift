@@ -16,6 +16,7 @@ public enum ListOrder {
     /// or they are the same card.
     public static func move(_ ids: [String], _ id: String, before target: String) -> [String] {
         guard id != target, let from = ids.firstIndex(of: id), let at = ids.firstIndex(of: target) else { return ids }
+        // Mutant '<' -> '<=' is equivalent: from == at needs id == target, guarded above.
         return move(ids, from: from, to: from < at ? at - 1 : at)
     }
 

@@ -303,7 +303,7 @@ final class AppModel: ObservableObject {
         if let change = outcome.reorder, let current = shown {
             // Local overlay only: no helper call, no write.
             withAnimation(.snappy(duration: 0.2)) {
-                manualOrder.shift(change.id, by: change.delta, in: current, planner: showPlanner)
+                _ = manualOrder.shift(change.id, by: change.delta, in: current, planner: showPlanner)
             }
         }
         return outcome.handled
