@@ -117,12 +117,9 @@ private struct SubtaskRow: View {
 
     @ViewBuilder
     private var meta: some View {
-        let hasMeta = subtask.priority < 4 || subtask.dueDate != nil || !subtask.labels.isEmpty || subtask.commentCount > 0
+        let hasMeta = subtask.dueDate != nil || !subtask.labels.isEmpty || subtask.commentCount > 0
         if hasMeta {
             FlowRow {
-                if subtask.priority < 4 {
-                    Text("P\(subtask.priority)").foregroundStyle(Theme.priority(subtask.priority)).bold()
-                }
                 if let due = subtask.dueDate { Label(Format.shortDate(due), systemImage: "calendar") }
                 if subtask.commentCount > 0 { Label("\(subtask.commentCount)", systemImage: "text.bubble") }
                 ForEach(subtask.labels, id: \.self) { LabelChip(name: $0) }

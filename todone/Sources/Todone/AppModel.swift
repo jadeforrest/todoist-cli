@@ -66,7 +66,12 @@ final class AppModel: ObservableObject {
     }
 
     /// The snapshot with pending changes applied: what every list shows.
-    var shown: Snapshot? { snapshot.map(pending.apply) }
+    /// The manual card order is laid over it last; see `ManualOrder`. The snapshot
+    /// itself is never reordered, so every refresh keeps the order.
+    var shown: Snapshot? { snapshot.map { manualOrder.apply(to: pending.apply(to: $0)) } }
+
+    /// Card order set with ⌥↑/⌥↓ or by dragging. In memory only: gone on relaunch.
+    @Published var manualOrder = ManualOrder()
 
     private func start() async {
         await refresh()
@@ -123,6 +128,7 @@ final class AppModel: ObservableObject {
     /// and the helper's snapshot replaces it (or, on failure, the card goes back).
     /// Other drags write to Todoist, so they wait for the answer.
     func move(_ taskId: String, to day: String) async {
+        manualOrder.forget(taskId)  // it lands at the default spot in its new list
         if let snap = snapshot, snap.movesOptimistically(taskId, to: day) {
             let title = taskTitle(taskId)
             withAnimation(.snappy) {
@@ -266,8 +272,9 @@ final class AppModel: ObservableObject {
     // MARK: - Keyboard
 
     /// j/k (or ↓/↑) move the selection, Return unfolds, e edits the title,
-    /// 1–4 set the priority, Esc backs out. Ignored while typing in a field, in
-    /// a sheet or popover, and for ⌘/⌃/⌥ combinations.
+    /// 1–4 set the priority, ⌥↑/⌥↓ move the card within its list, Esc backs out.
+    /// Ignored while typing in a field, in a sheet or popover, and for other
+    /// ⌘/⌃/⌥ combinations.
     func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         // The model lives as long as the app, so the monitor can hold it.
@@ -280,9 +287,9 @@ final class AppModel: ObservableObject {
         guard let window = event.window, window === NSApp.mainWindow, window.attachedSheet == nil,
               !(window.firstResponder is NSText)
         else { return false }
-        let modified = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        let held = event.modifierFlags.intersection([.command, .control, .option])
         guard let command = KeyCommand.from(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
-                                            modified: modified)
+                                            modified: !held.isEmpty, optionOnly: held == .option)
         else { return false }
         return perform(command)
     }
@@ -293,7 +300,21 @@ final class AppModel: ObservableObject {
         withAnimation(.snappy(duration: 0.2)) { board = state }
         if let id = outcome.unfolded { Task { await loadComments(id) } }
         if let change = outcome.priority { Task { await setPriority(change.id, change.priority) } }
+        if let change = outcome.reorder, let current = shown {
+            // Local overlay only: no helper call, no write.
+            withAnimation(.snappy(duration: 0.2)) {
+                _ = manualOrder.shift(change.id, by: change.delta, in: current, planner: showPlanner)
+            }
+        }
         return outcome.handled
+    }
+
+    /// A card dropped on another card of its own list: place it just before that one.
+    func reorder(_ id: String, before target: String, in key: String) {
+        guard let current = shown else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            manualOrder.move(id, before: target, key: key, in: current, planner: showPlanner)
+        }
     }
 
     // MARK: - Timers, capacity, planning

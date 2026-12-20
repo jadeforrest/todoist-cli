@@ -180,7 +180,6 @@ private struct MetaLine: View {
 
     var body: some View {
         FlowRow {
-            Text("P\(task.priority)").foregroundStyle(Theme.priority(task.priority)).bold()
             Text(task.sizeLabel).foregroundStyle(.secondary)
             if task.descendantCount > 0 {
                 Label("\(task.descendantCount)", systemImage: "list.bullet.indent")

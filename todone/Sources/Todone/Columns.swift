@@ -11,13 +11,13 @@ struct TodayColumnView: View {
                 CapacityHeader(column: snapshot.todayColumn, title: "Today")
                 if !snapshot.overdue.isEmpty {
                     SectionTitle(text: "Overdue", count: snapshot.overdue.count, color: .red)
-                    TaskList(tasks: snapshot.overdue, layout: .wide)
+                    TaskList(tasks: snapshot.overdue, layout: .wide, key: ManualOrder.overdue, day: snapshot.today)
                 }
                 SectionTitle(text: "Today", count: snapshot.todayTasks.count, color: .primary)
                 if snapshot.todayTasks.isEmpty {
                     Text("Nothing due today.").foregroundStyle(.secondary).padding(.vertical, 6)
                 }
-                TaskList(tasks: snapshot.todayTasks, layout: .wide)
+                TaskList(tasks: snapshot.todayTasks, layout: .wide, key: ManualOrder.today, day: snapshot.today)
             }
             .padding(12)
         }
@@ -33,7 +33,8 @@ struct DayColumnView: View {
             CapacityHeader(column: column, title: Format.dayLabel(column.date))
             SelectionScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    TaskList(tasks: column.tasks ?? [], layout: .compact)
+                    TaskList(tasks: column.tasks ?? [], layout: .compact, key: ManualOrder.day(column.date),
+                             day: column.date)
                     Color.clear.frame(height: 40)  // somewhere to drop below the last card
                 }
             }
@@ -50,6 +51,8 @@ struct TaskPanel: View {
     let title: String
     let note: String
     let tasks: [TaskItem]
+    /// The `ManualOrder` key of this list.
+    let key: String
     var dashed = false
 
     var body: some View {
@@ -58,7 +61,7 @@ struct TaskPanel: View {
             Text(note).appFont(.caption).foregroundStyle(.secondary)
             SelectionScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    TaskList(tasks: tasks, layout: .compact)
+                    TaskList(tasks: tasks, layout: .compact, key: key)
                 }
             }
         }
@@ -115,13 +118,51 @@ struct MovedRow: View {
 struct TaskList: View {
     let tasks: [TaskItem]
     let layout: RowLayout
+    /// Which list this is (a `ManualOrder` key), for reordering by drag.
+    let key: String
+    /// The day a card dropped from another list moves to; nil where the list isn't a drop target.
+    var day: String?
 
     var body: some View {
         ForEach(tasks) { task in
             TaskRow(task: task, layout: layout)
                 .transition(.asymmetric(insertion: .opacity,
                                         removal: .opacity.combined(with: .move(edge: .leading))))
+                .modifier(RowDrop(task: task, tasks: tasks, key: key, day: day))
         }
+    }
+}
+
+/// Drop on a card. A card from the same list is placed just before this one (a
+/// local reorder: no `move`, no Todoist call). Any other card does what the
+/// column's `DropTarget` does, since this destination is inside it and takes the drop first.
+private struct RowDrop: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    let task: TaskItem
+    let tasks: [TaskItem]
+    let key: String
+    let day: String?
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                // The insertion line: a thin bar, unlike the column's accent border.
+                if targeted {
+                    Capsule().fill(Color.primary.opacity(0.7)).frame(height: 3).offset(y: -5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: String.self) { ids, _ in
+                guard let id = ids.first else { return false }
+                if tasks.contains(where: { $0.id == id }) {
+                    model.reorder(id, before: task.id, in: key)
+                    return true
+                }
+                guard let day else { return false }
+                Task { await model.move(id, to: day) }
+                return true
+            } isTargeted: { targeted = $0 }
     }
 }
 
@@ -135,6 +176,11 @@ struct SelectionScrollView<Content: View>: View {
             ScrollView { content }
                 .onChange(of: model.selectedId) { _, id in
                     guard let id else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(id) }
+                }
+                // A reordered card stays in view where it landed.
+                .onChange(of: model.manualOrder) { _, _ in
+                    guard let id = model.selectedId else { return }
                     withAnimation(.snappy) { proxy.scrollTo(id) }
                 }
         }
