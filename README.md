@@ -254,6 +254,8 @@ open -n todone/Todone.app --args --fake     # sample data; nothing is written
 open todone/Todone.app                      # your tasks, using the CLI's config
 ```
 
+Reorder the cards in a list with ⌥↑/⌥↓ on the selected card, or by dragging one onto another card in the same list. The order isn't saved: it resets when you relaunch the app, and nothing is written to Todoist.
+
 See [todone/SPEC.md](todone/SPEC.md) for what it does and how it's built.
 
 ## Google re-authorization

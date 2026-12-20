@@ -66,7 +66,20 @@ same logic as the `todoist` CLI.
 - `j`/`k` (or ↓/↑) select cards in reading order (Inbox, overdue, today, each
   day, the tray), scrolling them into view; Return folds/unfolds; `e` edits the
   title; `1`–`4` set the priority; Esc folds, then clears the selection. Keys
-  pass through while typing, in sheets and popovers, and with ⌘/⌃/⌥.
+  pass through while typing, in sheets and popovers, and with ⌘/⌃/⌥, except
+  ⌥↑/⌥↓, which move the selected card up or down within its own list (nothing
+  happens at either end; the card stays selected and in view).
+
+## Reordering cards
+
+- ⌥↑/⌥↓ on the selected card, or drag a card onto another card in the same
+  list (a line shows where it will land, just before the card dropped on).
+- The order is per list (Overdue, Today, each day, the Inbox, Unplanned), held
+  in memory and laid over the list when it is shown, so refreshes and actions
+  keep it. **It is not saved: relaunching the app resets it.** Nothing is
+  written to Todoist.
+- A card dragged to a different day still moves to that day; it then takes the
+  default place in the new list. New tasks go to the end of a reordered list.
 
 ## Adding tasks
 
