@@ -25,10 +25,10 @@ struct TaskRow: View {
                 }
                 Spacer(minLength: 0)
                 if layout == .wide { RowButtons(task: task) }
-                Chevron(expanded: expanded)
+                Chevron(id: task.id, expanded: expanded)
             }
             .contentShape(Rectangle())
-            .onTapGesture { select(toggle: true) }
+            .onTapGesture { model.headerTap(task.id, expanded: expanded, target: .otherHeader) }
             if expanded {
                 TaskExpansion(task: task)
                     .padding(.leading, 12)
@@ -54,11 +54,6 @@ struct TaskRow: View {
         }
     }
 
-    private func select(toggle: Bool) {
-        model.selectedId = task.id
-        if toggle { model.toggleExpanded(task.id) }
-    }
-
     private var background: Color {
         task.priority == 1 ? Color.red.opacity(0.07) : Color(nsColor: .textBackgroundColor)
     }
@@ -73,16 +68,47 @@ struct TaskRow: View {
     private var borderWidth: CGFloat { selected || task.running ? 2 : 1 }
 }
 
-/// Points right when folded, down when unfolded.
+extension AppModel {
+    /// Carries out what `HeaderTap` says a click on part of a card's header does.
+    func headerTap(_ id: String, expanded: Bool, target: HeaderTap.Target) {
+        switch HeaderTap.action(expanded: expanded, target: target) {
+        case .startEditing:
+            selectedId = id
+            editingTitleId = id
+        case .toggleFold:
+            selectedId = id
+            toggleExpanded(id)
+        case .none:
+            break
+        }
+    }
+}
+
+/// The fold zone: points right when folded, down when unfolded. A click anywhere
+/// in it folds or unfolds the card.
 private struct Chevron: View {
+    @EnvironmentObject var model: AppModel
+    let id: String
     let expanded: Bool
+    @State private var hovering = false
 
     var body: some View {
         Image(systemName: "chevron.right")
-            .rotationEffect(.degrees(expanded ? 90 : 0))
-            .foregroundStyle(.tertiary)
-            .appFont(.caption, weight: .semibold)
-            .padding(.top, 3)
+            .rotationEffect(.degrees(HeaderTap.chevronAngle(expanded: expanded)))
+            .foregroundStyle(hovering ? .primary : .secondary)
+            .appFont(.body, weight: .semibold)
+            .frame(width: 28, height: 28)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hovering ? 0.12 : 0.05)))
+            .contentShape(Rectangle())
+            .onHover { inside in
+                hovering = inside
+                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }
+            .highPriorityGesture(TapGesture().onEnded {
+                model.headerTap(id, expanded: expanded, target: .foldZone)
+            })
+            .accessibilityLabel(HeaderTap.foldLabel(expanded: expanded))
+            .accessibilityAddTraits(.isButton)
             .help(expanded ? "Fold (Return)" : "Unfold: description, subtasks, comments (Return)")
     }
 }
@@ -103,14 +129,16 @@ private struct TitleLine: View {
                     .strikethrough(model.pending.completing.contains(task.id))
                     .foregroundStyle(model.pending.completing.contains(task.id) ? .secondary : .primary)
                     .lineLimit(expanded ? nil : 3)
-                    .onTapGesture {
-                        // Unfolded, the title is for editing; folded, it unfolds like the rest of the card.
-                        model.selectedId = task.id
-                        if expanded { model.editingTitleId = task.id } else { model.toggleExpanded(task.id) }
-                    }
-                    .help(expanded ? "Click to edit the title" : "")
                 if model.pending.syncing.contains(task.id) { SyncSpinner() }
+                Spacer(minLength: 0)
             }
+            .titleBox(editing: false)
+            .contentShape(Rectangle())
+            // High priority so the card header's own tap (fold) never also fires.
+            .highPriorityGesture(TapGesture().onEnded {
+                model.headerTap(task.id, expanded: expanded, target: .title)
+            })
+            .help("Click to edit the title")
         }
     }
 }
