@@ -87,6 +87,9 @@ struct Board: View {
                             TaskPanel(title: "Unplanned", note: "No date, deadline only, or a day with no column. Drag onto a day.",
                                       tasks: snapshot.tray, key: ManualOrder.tray, dashed: true)
                                 .id(BoardColumn.tray)
+                            if snapshot.planning {
+                                MovedPanel(moved: snapshot.moved ?? [])
+                            }
                         }
                         .padding(10)
                     }

@@ -72,6 +72,48 @@ struct TaskPanel: View {
     }
 }
 
+/// While planning: what the plan moves out of view (after its deadline or due
+/// date, or with no slot), so a slipping task is visible. Read-only.
+struct MovedPanel: View {
+    let moved: [MovedTask]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "Moved out of view", count: moved.count, color: .orange)
+            Text("Tasks the plan can't fit before their date.").appFont(.caption).foregroundStyle(.secondary)
+            if moved.isEmpty {
+                Text("Nothing is moving out of view.").foregroundStyle(.secondary).padding(.vertical, 6)
+            }
+            SelectionScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(moved) { MovedRow(task: $0) }
+                }
+            }
+        }
+        .scaledWidth(WindowLayout.panelWidth)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.orange.opacity(0.6), lineWidth: 1))
+    }
+}
+
+struct MovedRow: View {
+    let task: MovedTask
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(task.title).appFont(.body).lineLimit(2)
+            Text("\(task.originalLabel) → \(task.newLabel)").appFont(.caption).foregroundStyle(.secondary)
+            if !task.lateLabel.isEmpty {
+                Text(task.lateLabel).appFont(.caption, weight: .bold).foregroundStyle(.orange)
+            }
+            Text(task.reason).appFont(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+    }
+}
+
 /// Cards that fade and slide away when completed, and fade in when they arrive.
 struct TaskList: View {
     let tasks: [TaskItem]

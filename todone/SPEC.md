@@ -57,6 +57,9 @@ same logic as the `todoist` CLI.
   the check fills and bounces, the card fades and slides out, and a spinner
   marks anything still on its way to Todoist. If the call fails, the card goes
   back to how Todoist has it and the error shows in the banner.
+- While planning, dragging an unpinned task to another day moves its card at
+  once (it only edits the proposal) and the helper's snapshot replaces it; a
+  failure puts it back. Pinned and `@fixed` drags write to Todoist, so they wait.
 
 ## Keyboard
 
@@ -149,6 +152,14 @@ same logic as the `todoist` CLI.
   room: on the last planned day by its deadline if it has one, past the
   horizon if not). The window is tinted and a
   "Planning" banner shows until Confirm or Cancel; moved tasks show old → new.
+- While planning, a **Moved out of view** column (after the Unplanned tray)
+  lists what the plan can't keep within its own date: tasks scheduled after
+  their deadline (or due date if they have no deadline), and tasks with no slot
+  in the horizon. Each card shows the title, the original deadline or due date,
+  the new date (or "no slot"), days late and a short reason. It is read-only and
+  shows an empty state when nothing moves. The list is `moved` in the snapshot
+  (`planner.moved_out_of_view`, the same list `todoist plan` prints); it is
+  empty outside planning and absent from an older helper's snapshot.
 - Confirm writes a plan log (same format as the CLI), applies dates and the
   `atrisk` label changes. Dates are applied only to tasks that are still
   writable when re-fetched at confirm time.

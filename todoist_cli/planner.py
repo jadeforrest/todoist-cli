@@ -816,6 +816,76 @@ def pack(items: list[Item], capacity: dict[date, int]) -> PlanResult:
     return result
 
 
+@dataclass
+class MovedTask:
+    """A task the plan leaves outside the date it was meant for: placed after its
+    deadline (or due date), or given no slot at all in the horizon."""
+
+    id: str
+    title: str
+    original: date  # the deadline if set, else the due date
+    original_kind: str  # "deadline" or "due"
+    new_date: date | None  # first day the plan works on it; None = no slot
+    days_late: int | None  # days from `original` to when it finishes; None = no slot
+    reason: str
+
+    def as_dict(self) -> dict:
+        """The JSON Todone reads (dates as ISO strings)."""
+        return {
+            "id": self.id,
+            "title": self.title,
+            "original": self.original.isoformat(),
+            "original_kind": self.original_kind,
+            "new_date": self.new_date.isoformat() if self.new_date else None,
+            "days_late": self.days_late,
+            "reason": self.reason,
+        }
+
+
+def _short_date(day: date) -> str:
+    return day.strftime("%b %-d")
+
+
+def moved_out_of_view(items: list[Item], result: PlanResult, buckets: list[date]) -> list[MovedTask]:
+    """Tasks the plan couldn't keep within their own date.
+
+    Read-only: it reports what `pack` already decided and changes nothing.
+    A task is moved when it carries a deadline or due date and either finishes
+    after it, or got no slot while that date is inside the horizon (or already
+    past). Undated tasks, pinned tasks (never moved) and work dated beyond the
+    horizon with no slot (this plan never reached it) are not reported.
+    """
+    if not buckets:
+        return []
+    horizon_end = buckets[-1]
+    first: dict[str, date] = {}
+    last: dict[str, date] = {}
+    for day in buckets:
+        for chunk in result.schedule[day]:
+            first.setdefault(chunk.item.id, day)
+            last[chunk.item.id] = day
+    moved: list[MovedTask] = []
+    for item in items:
+        original = item.deadline or item.due_date
+        if original is None or item.pinned:
+            continue
+        kind = "deadline" if item.deadline is not None else "due"
+        start, finish = first.get(item.id), last.get(item.id)
+        if finish is None:
+            if original > horizon_end:
+                continue
+            reason = f"no free time through {_short_date(horizon_end)}"
+            moved.append(MovedTask(item.id, item.content, original, kind, None, None, reason))
+        elif finish > original:
+            reason = f"no free time before {_short_date(finish)}"
+            moved.append(
+                MovedTask(item.id, item.content, original, kind, start, (finish - original).days, reason)
+            )
+    # Never-placed first, then by original date.
+    moved.sort(key=lambda m: (m.new_date is not None, m.original, m.title.lower()))
+    return moved
+
+
 def unplanned_reason(item: Item, buckets: list[date]) -> str:
     """Why a pinned item's day isn't one of the planned days.
 
