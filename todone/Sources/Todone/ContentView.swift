@@ -17,6 +17,16 @@ struct ContentView: View {
             } else {
                 ProgressView("Loading tasks…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            Divider()
+            Text("? help")
+                .appFont(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 3)
+        }
+        .overlay {
+            if model.showingHelp { ShortcutHelp() }
         }
         .background(model.snapshot?.planning == true ? Theme.planningTint : Color(nsColor: .windowBackgroundColor))
         .overlay {
@@ -50,6 +60,36 @@ struct ContentView: View {
 }
 
 private struct DetailsTarget: Identifiable { let id: String }
+
+/// The ? overview, built from `Shortcuts.all`. Any key (see `BoardState.press`) or a click closes it.
+struct ShortcutHelp: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35).onTapGesture { model.showingHelp = false }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Keyboard shortcuts").appFont(.title2, weight: .bold)
+                ForEach(Shortcuts.grouped, id: \.group) { section in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(section.group.rawValue.uppercased()).appFont(.caption, weight: .bold).foregroundStyle(.secondary)
+                        ForEach(section.rows, id: \.keys) { row in
+                            HStack {
+                                Text(row.keys).monospaced().frame(width: 130, alignment: .leading)
+                                Text(row.title)
+                            }
+                            .appFont(.callout)
+                        }
+                    }
+                }
+                Text("Press any key to close").appFont(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)))
+            .shadow(radius: 12)
+        }
+    }
+}
 
 extension ContentView {
     /// The today column's width for the current text size (the planner fills the screen instead).
