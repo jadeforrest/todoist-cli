@@ -73,7 +73,14 @@ class TestOccurrenceDate:
             assert (d.month, d.day) == (2, 29)
             return
         assert (got.month, got.day) == (d.month, d.day)
-        assert today <= got < today + timedelta(days=366)
+        # This year's if still ahead, else next year's: Feb 29 can be over 366 days
+        # away (2003-01-01 -> 2004-02-29), so bound by year, not by a day count.
+        assert today <= got and got.year in (today.year, today.year + 1)
+        if got.year == today.year + 1 and (d.month, d.day) != (2, 29):
+            assert got < today + timedelta(days=366)
+
+    def test_feb_29_without_year_reaches_into_next_leap_year(self):
+        assert occurrence_date("Feb 29", date(2003, 1, 1)) == date(2004, 2, 29)
 
     @given(st.text(max_size=40), dates)
     def test_any_text_gives_a_date_or_none(self, text, today):

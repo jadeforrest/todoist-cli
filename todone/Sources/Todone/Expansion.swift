@@ -27,7 +27,7 @@ struct TaskExpansion: View {
                 }
             }
             comments
-            Text("Click the title to edit · p1–p4 · @label · #Project · {deadline} · dates like “tomorrow 3pm”")
+            Text("Click the title to edit, the arrow to fold · p1–p4 · @label · #Project · {deadline} · dates like “tomorrow 3pm”")
                 .appFont(.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -130,6 +130,18 @@ private struct SubtaskRow: View {
     }
 }
 
+extension View {
+    /// The text-box look of a title: a light fill and a thin border at rest, the
+    /// editor's stronger accent border while editing. Semantic colors only.
+    func titleBox(editing: Bool) -> some View {
+        padding(6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(
+                editing ? Color(nsColor: .textBackgroundColor) : Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
+                editing ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: editing ? 1.5 : 1))
+    }
+}
+
 /// Edit a title in place with Todoist's quick-add syntax. The tokens it finds
 /// show underneath as they're typed; Return saves, Esc cancels.
 struct TitleEditor: View {
@@ -152,9 +164,7 @@ struct TitleEditor: View {
             TextField("Task name", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .appFont(.body, weight: .semibold)
-                .padding(6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1.5))
+                .titleBox(editing: true)
                 .focused($focused)
                 .onSubmit(save)
                 .onExitCommand { model.editingTitleId = nil }

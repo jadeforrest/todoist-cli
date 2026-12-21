@@ -37,11 +37,15 @@ same logic as the `todoist` CLI.
 
 ## Unfolding and editing in place
 
-- Clicking a card (or Return on the selected one) unfolds it: the description
-  (inline Markdown), every open subtask nested all the way down (each can be
-  completed, retitled, or opened in Todoist), and its comments (fetched on
-  unfold), with a field to add one. Click again or Return to fold.
-- On an unfolded card, clicking the title edits it. Todoist's quick-add syntax
+- Clicking the arrow at a card's right edge, or any part of its header outside
+  the title and buttons (or Return on the selected card), unfolds it: the
+  description (inline Markdown), every open subtask nested all the way down
+  (each can be completed, retitled, or opened in Todoist), and its comments
+  (fetched on unfold), with a field to add one. Click again or Return to fold.
+  The arrow is a larger zone that highlights on hover and shows a pointing hand.
+- The title looks like a text box (light fill, thin border), folded or
+  unfolded, and clicking it edits it without folding or unfolding the card
+  (routing is `HeaderTap` in TodoneCore). Todoist's quick-add syntax
   is read as you type and shown as chips: `p1`–`p4` priority, `@label` (added
   to the task's labels), `#Project` (longest project name; spaces optional),
   `{deadline}` (a date, `{}` clears it), and a due phrase (`tomorrow 3pm`,
