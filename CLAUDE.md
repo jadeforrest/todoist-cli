@@ -13,6 +13,17 @@ Setup, commands and layout are in README.md. Use the local `.venv/`.
 - `scripts/mutation.sh` — whole-file mutmut run. **Slow pass**: run after the merge, never
   ahead of a commit.
 
+## Todone app rebuild
+
+When you finish work that changes `todone/Sources/**` or `todone/build-app.sh`, rebuild the app
+by running `todone/build-app.sh` from the main checkout. Python-only
+changes need no rebuild: the app runs the checkout's Python live.
+
+**Never rebuild from a worktree** (for example `~/.klod/wt/N`). The build records the checkout
+path in the bundle's Info.plist (`TodoneRepoPath`), so the app would point at the worktree. A
+worker in a worktree does not rebuild; it says in its final message that a Todone rebuild is
+needed after the merge.
+
 ## Mutation testing (mutmut)
 
 Config is `[tool.mutmut]` in pyproject.toml; it carries the mutate list and the reasons for
