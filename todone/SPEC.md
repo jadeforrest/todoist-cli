@@ -41,7 +41,8 @@ same logic as the `todoist` CLI.
   the title and buttons (or Return on the selected card), unfolds it: the
   description (inline Markdown), every open subtask nested all the way down
   (each can be completed, retitled, or opened in Todoist), and its comments
-  (fetched on unfold), with a field to add one. Click again or Return to fold.
+  (fetched on unfold), with a field to add one (Esc leaves the field, so the
+  board's keys work again). Click again or Return to fold.
   The arrow is a larger zone that highlights on hover and shows a pointing hand.
 - The title looks like a text box (light fill, thin border), folded or
   unfolded, and clicking it edits it without folding or unfolding the card
