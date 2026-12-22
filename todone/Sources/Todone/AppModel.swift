@@ -60,6 +60,10 @@ final class AppModel: ObservableObject {
     /// Where the window was before the planner filled the screen.
     var plannerWindow = PlannerWindow()
 
+    /// The app's one window, handed over by the view. The planner only ever
+    /// resizes this one: the key window may be a sheet or a popover.
+    weak var mainWindow: NSWindow?
+
     func shutdown() {
         helper?.stop()
         // Quit from the planner: put the window back first so the frame SwiftUI
@@ -363,8 +367,8 @@ final class AppModel: ObservableObject {
 
     /// The one place the planner's window frame changes: fill the screen when
     /// it opens, restore the saved frame when it closes (any route).
-    func applyPlannerWindow(planner: Bool, animate: Bool = true, window target: NSWindow? = nil) {
-        guard let window = target ?? NSApp.keyWindow ?? NSApp.mainWindow,
+    func applyPlannerWindow(planner: Bool, animate: Bool = true) {
+        guard let window = mainWindow,
               let screen = window.screen ?? NSScreen.main else { return }
         if planner {
             let target = plannerWindow.enter(current: window.frame, screen: screen.visibleFrame)
@@ -373,6 +377,12 @@ final class AppModel: ObservableObject {
                                                   fallback: screen.visibleFrame) {
             window.setFrame(frame, display: true, animate: animate)
         }
+    }
+
+    /// Closing the app's window from the planner restores the frame first.
+    func windowWillClose(_ closing: AnyObject?) {
+        guard PlannerWindow.closesPlanner(closing: closing, main: mainWindow) else { return }
+        applyPlannerWindow(planner: false, animate: false)
     }
 
     func togglePlanner() {

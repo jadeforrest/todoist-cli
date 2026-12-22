@@ -34,6 +34,7 @@ struct ContentView: View {
                 RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.planning, lineWidth: 3).allowsHitTesting(false)
             }
         }
+        .background(WindowReader { model.mainWindow = $0 })
         .onAppear { model.installKeyMonitor() }
         .onAppear {
             // Once the window exists: apply the one-time default size first, then, if launched
@@ -60,6 +61,31 @@ struct ContentView: View {
 }
 
 private struct DetailsTarget: Identifiable { let id: String }
+
+/// Reports the window this view is in, as soon as it is in one.
+private struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> Reader { Reader(found: found) }
+    func updateNSView(_ view: Reader, context: Context) {}
+
+    final class Reader: NSView {
+        private let found: (NSWindow) -> Void
+
+        init(found: @escaping (NSWindow) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { found(window) }
+        }
+    }
+}
 
 /// The ? overview, built from `Shortcuts.all`. Any key (see `BoardState.press`) or a click closes it.
 struct ShortcutHelp: View {
