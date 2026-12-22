@@ -185,6 +185,7 @@ struct TitleEditor: View {
             text = content
             focused = true
         }
+        .onChange(of: model.titleFocusRequest) { _, _ in focused = true }
         .onChange(of: text) { _, _ in error = nil }
     }
 

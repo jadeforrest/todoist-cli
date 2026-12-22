@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
     @Published var expanded: Set<String> = []
     /// The task (or subtask) whose title is being edited in place.
     @Published var editingTitleId: String?
+    /// See `BoardState.titleFocusRequest`.
+    @Published var titleFocusRequest = 0
     /// Comments fetched when a card unfolds.
     @Published var comments: [String: [Comment]] = [:]
     /// The New Task (⌘N) and Log (⌘L) popovers in the header.
@@ -238,12 +240,16 @@ final class AppModel: ObservableObject {
     // MARK: - Unfolding
 
     private var board: BoardState {
-        get { BoardState(selected: selectedId, expanded: expanded, editing: editingTitleId, help: showingHelp) }
+        get {
+            BoardState(selected: selectedId, expanded: expanded, editing: editingTitleId, help: showingHelp,
+                       titleFocusRequest: titleFocusRequest)
+        }
         set {
             showingHelp = newValue.help
             selectedId = newValue.selected
             expanded = newValue.expanded
             editingTitleId = newValue.editing
+            titleFocusRequest = newValue.titleFocusRequest
         }
     }
 

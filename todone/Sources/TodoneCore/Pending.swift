@@ -204,6 +204,9 @@ public struct BoardState: Equatable, Sendable {
     public var editing: String?
     /// The shortcut overview is showing; it swallows keys until one dismisses it.
     public var help = false
+    /// Counts `e` presses that opened a title editor or found it already open,
+    /// so an open editor that lost the cursor can take it back.
+    public var titleFocusRequest = 0
 
     /// What a key did, beyond changing the state.
     public struct Outcome: Equatable, Sendable {
@@ -233,7 +236,9 @@ public struct BoardState: Equatable, Sendable {
         public var priority: Int
     }
 
-    public init(selected: String? = nil, expanded: Set<String> = [], editing: String? = nil, help: Bool = false) {
+    public init(selected: String? = nil, expanded: Set<String> = [], editing: String? = nil, help: Bool = false,
+                titleFocusRequest: Int = 0) {
+        self.titleFocusRequest = titleFocusRequest
         self.help = help
         self.selected = selected
         self.expanded = expanded
@@ -287,6 +292,7 @@ public struct BoardState: Equatable, Sendable {
         case .moveDown: return .reorder(id, 1)
         case .edit:
             editing = id
+            titleFocusRequest += 1
             return expanded.insert(id).inserted ? .unfolded(id) : .handled
         default:
             return toggle(id) ? .unfolded(id) : .handled
