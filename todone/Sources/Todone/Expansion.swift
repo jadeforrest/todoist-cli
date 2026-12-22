@@ -8,6 +8,7 @@ struct TaskExpansion: View {
     @EnvironmentObject var model: AppModel
     let task: TaskItem
     @State private var newComment = ""
+    @FocusState private var commentFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -47,6 +48,9 @@ struct TaskExpansion: View {
                 TextField("Add a comment", text: $newComment)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(send)
+                    .focused($commentFocused)
+                    // Esc leaves the field, so the board's keys (e, j, k) work again.
+                    .onExitCommand { commentFocused = false }
                 Button("Add", action: send).disabled(newComment.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .appFont(.callout)
@@ -181,6 +185,7 @@ struct TitleEditor: View {
             text = content
             focused = true
         }
+        .onChange(of: model.titleFocusRequest) { _, _ in focused = true }
         .onChange(of: text) { _, _ in error = nil }
     }
 

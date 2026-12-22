@@ -370,6 +370,49 @@ final class BoardStateTests: XCTestCase {
         XCTAssertTrue(state.expanded.isEmpty)
     }
 
+    /// `e` asks for the title's focus whatever the card's state, including when
+    /// the editor is already open (and so would not reappear).
+    func testEditRequestsTitleFocusForEveryExpandedAndEditingState() {
+        for expanded in [false, true] {
+            for editing in [nil, "b", "a"] {
+                var state = BoardState(selected: "b", expanded: expanded ? ["b"] : [], editing: editing,
+                                       titleFocusRequest: 4)
+                let outcome = state.handle(.edit, order: order)
+                let label = "expanded=\(expanded) editing=\(editing ?? "nil")"
+                XCTAssertEqual(outcome, expanded ? .handled : .unfolded("b"), label)
+                XCTAssertEqual(state.titleFocusRequest, 5, label)
+                XCTAssertEqual(state.editing, "b", label)
+                XCTAssertEqual(state.expanded, ["b"], label)
+                XCTAssertEqual(state.selected, "b", label)
+                XCTAssertEqual(state.handle(.edit, order: order), .handled, label)
+                XCTAssertEqual(state.titleFocusRequest, 6, label)
+            }
+        }
+    }
+
+    func testEditWithNothingToEditIsIgnored() {
+        for selected in [nil, "zz"] {
+            var state = BoardState(selected: selected)
+            XCTAssertEqual(state.handle(.edit, order: order), .ignored)
+            XCTAssertEqual(state, BoardState(selected: selected))
+        }
+    }
+
+    /// Only `e` may move the cursor: any other key must not steal it from a field.
+    func testOtherKeysDoNotRequestTitleFocus() {
+        XCTAssertEqual(BoardState().titleFocusRequest, 0)
+        let others: [KeyCommand] = [.next, .previous, .toggle, .collapse, .moveUp, .moveDown, .priority(2), .help]
+        for command in others {
+            var state = BoardState(selected: "b", expanded: ["b"], editing: "b")
+            _ = state.handle(command, order: order)
+            XCTAssertEqual(state.titleFocusRequest, 0, "\(command)")
+        }
+        var helping = BoardState(selected: "b", help: true)
+        XCTAssertEqual(helping.press(.edit, order: order), .handled)
+        XCTAssertEqual(helping.titleFocusRequest, 0)
+        XCTAssertNil(helping.editing)
+    }
+
     func testFoldingAnotherCardKeepsEditing() {
         var state = BoardState(expanded: ["a", "b"], editing: "a")
         XCTAssertFalse(state.toggle("b"))
