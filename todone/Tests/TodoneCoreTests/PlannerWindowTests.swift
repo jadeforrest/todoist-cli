@@ -81,4 +81,16 @@ final class PlannerWindowTests: XCTestCase {
         let edge = CGRect(x: 2460, y: 1325, width: 480, height: 700)
         XCTAssertEqual(PlannerWindow.reachableFrame(edge, screens: [screen], fallback: screen), edge)
     }
+
+    func testOnlyTheAppsOwnWindowClosingClosesThePlanner() {
+        final class Window {}
+        let main = Window()
+        XCTAssertTrue(PlannerWindow.closesPlanner(closing: main, main: main))
+        // The text-input panel, a popover, a sheet: the planner stays open.
+        XCTAssertFalse(PlannerWindow.closesPlanner(closing: Window(), main: main))
+        XCTAssertFalse(PlannerWindow.closesPlanner(closing: nil, main: main))
+        // The app's window not known yet (or already gone): nothing is it.
+        XCTAssertFalse(PlannerWindow.closesPlanner(closing: Window(), main: nil))
+        XCTAssertFalse(PlannerWindow.closesPlanner(closing: nil, main: nil))
+    }
 }

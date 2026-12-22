@@ -12,6 +12,13 @@ public struct PlannerWindow: Equatable {
     /// Smallest overlap with a display (each way) for a restored window to count as reachable.
     static let reachable: CGFloat = 100
 
+    /// Whether a window that is closing is the app's own, so the planner closes
+    /// with it. Every window posts the close notification, including the system's
+    /// text-input panel, which comes and goes while the planner stays open.
+    public static func closesPlanner(closing: AnyObject?, main: AnyObject?) -> Bool {
+        closing != nil && closing === main
+    }
+
     /// The planner opened (or was refreshed while open): remember `current`
     /// unless a frame is already saved, and return the frame to fill `screen`
     /// (the window's screen, menu bar and Dock excluded).

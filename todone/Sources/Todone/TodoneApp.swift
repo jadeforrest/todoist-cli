@@ -19,7 +19,7 @@ struct TodoneApp: App {
                 // Closing the window from the planner: by quit time there is no key window to
                 // restore, and SwiftUI would autosave the filled frame.
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
-                    model.applyPlannerWindow(planner: false, animate: false, window: note.object as? NSWindow)
+                    model.windowWillClose(note.object as AnyObject?)
                 }
         }
         .defaultSize(width: WindowLayout.defaultWidth, height: WindowLayout.defaultHeight)
