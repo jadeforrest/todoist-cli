@@ -381,6 +381,18 @@ def cmd_comment(args: argparse.Namespace) -> None:
     print(f"Added comment {comment.get('id', '?')} to task {args.task_id}")
 
 
+def cmd_comment_delete(args: argparse.Namespace) -> None:
+    client = _get_client()
+    try:
+        client.delete_comment(args.comment_id)
+    except TodoistAPIError as exc:
+        print(f"ERROR: could not delete comment {args.comment_id}: {exc}", file=sys.stderr)
+        if exc.status == 404:
+            print("It may already be deleted.", file=sys.stderr)
+        sys.exit(1)
+    print(f"Deleted comment: {args.comment_id}")
+
+
 def _print_text_attachments(client: TodoistClient, task_id: str) -> None:
     """Fetch comments for a task and print the content of any text attachments."""
     try:
@@ -1208,6 +1220,10 @@ def main() -> None:
         help="Print the comment's id and the task's project_id and description as one JSON object",
     )
 
+    # --- comment-delete ---
+    p_comment_delete = subparsers.add_parser("comment-delete", help="Permanently delete one comment by ID")
+    p_comment_delete.add_argument("comment_id", help="Todoist comment ID (not the task's)")
+
     # --- close ---
     p_close = subparsers.add_parser("close", help="Close (complete) a task by ID")
     p_close.add_argument("task_id", help="Todoist task ID")
@@ -1261,6 +1277,7 @@ def main() -> None:
         "search": cmd_search,
         "filter": cmd_filter,
         "comment": cmd_comment,
+        "comment-delete": cmd_comment_delete,
         "close": cmd_close,
         "plan": cmd_plan,
         "start": cmd_start,

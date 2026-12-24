@@ -1,11 +1,11 @@
 """What gmail-reader's undo needs from the CLI: ids as JSON, comment-delete, --clear-deadline."""
 
 import json
-from datetime import date, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 
-from todoist_cli import cli, overflow
+from todoist_cli import overflow
 from todoist_cli.client import TodoistAPIError, TodoistClient, TodoistNetworkError
 from tests.test_overflow import INBOX, INBOX_2, FakeTodoist, run
 from tests.test_cli import _run_cli
@@ -92,3 +92,26 @@ class TestCommentJson:
 
         assert run_failing(["comment", "t1", "hi", "--json"], setup)[0] == 1
         assert capsys.readouterr() == ("", "ERROR: 500\n")
+
+
+class TestCommentDelete:
+    def test_sends_one_delete_for_that_comment(self, monkeypatch, capsys):
+        session = MagicMock()
+        session.delete.return_value.ok = True
+        assert run(session, monkeypatch, "comment-delete", "c9") == 0
+        session.delete.assert_called_once_with(f"{TodoistClient.BASE_URL}/comments/c9")
+        session.get.assert_not_called()
+        session.post.assert_not_called()
+        assert capsys.readouterr() == ("Deleted comment: c9\n", "")
+
+    @pytest.mark.parametrize("error, hint", [
+        (TodoistAPIError("gone", status=404), "It may already be deleted.\n"),
+        (TodoistAPIError("no", status=403), ""),
+        (TodoistNetworkError("no"), ""),
+    ])
+    def test_an_error_exits_1_with_a_message(self, error, hint, capsys):
+        code, _ = run_failing(
+            ["comment-delete", "c9"], lambda c: setattr(c.delete_comment, "side_effect", error)
+        )
+        assert code == 1
+        assert capsys.readouterr() == ("", f"ERROR: could not delete comment c9: {error}\n{hint}")
