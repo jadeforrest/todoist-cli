@@ -1429,14 +1429,19 @@ from todoist_cli.client import TodoistNetworkError  # noqa: E402
     lambda c: c.add_comment("t1", "hi"),
     lambda c: c.reschedule_recurring("t1", "2026-10-28", "every mon"),
     lambda c: c.fetch_attachment_text("https://files.todoist.com/a.txt"),
+    lambda c: c.delete_comment("c1"),
+    lambda c: c.create_project("Inbox 2"),
+    lambda c: c.get_project_tasks("p1"),
 ])
 def test_network_failures_raise_todoist_network_error(exc, call):
     session = MagicMock()
     session.get.side_effect = exc
     session.post.side_effect = exc
+    session.delete.side_effect = exc
     with pytest.raises(TodoistNetworkError, match="Network error") as info:
         call(TodoistClient("t", session=session))
     assert isinstance(info.value, TodoistAPIError) and info.value.__cause__ is exc
+    assert (info.value.status, info.value.body) == (None, None)
 
 
 def test_an_http_error_is_not_a_network_error():
@@ -1445,3 +1450,82 @@ def test_an_http_error_is_not_a_network_error():
     with pytest.raises(TodoistAPIError) as info:
         TodoistClient("t", session=session)._get("/user")
     assert not isinstance(info.value, TodoistNetworkError)
+
+
+# ---------------------------------------------------------------------------
+# Overflow and undo support: error attributes, project tasks, create, DELETE
+# ---------------------------------------------------------------------------
+
+
+class TestErrorAttributes:
+    def test_a_bare_message_still_works(self):
+        err = TodoistAPIError("boom")
+        assert (str(err), err.args, err.status, err.body) == ("boom", ("boom",), None, None)
+
+    @pytest.mark.parametrize("call, request_text", [
+        (lambda c: c._get("/user"), "GET /user"),
+        (lambda c: c.create_task("x"), "POST /tasks"),
+        (lambda c: c.move_task("t1", project_id="p"), "POST /tasks/t1/move"),
+        (lambda c: c.reschedule_recurring("t1", "2026-10-28", "every mon"), "POST /sync"),
+        (lambda c: c.delete_comment("c1"), "DELETE /comments/c1"),
+    ])
+    def test_http_errors_carry_status_and_body_and_keep_their_message(self, call, request_text):
+        session = MagicMock()
+        resp = make_mock_response("nope", status_code=403)
+        session.get.return_value = session.post.return_value = session.delete.return_value = resp
+        with pytest.raises(TodoistAPIError) as info:
+            call(TodoistClient("t", session=session))
+        assert str(info.value) == f"Todoist API error 403 on {request_text}: nope"
+        assert (info.value.status, info.value.body) == (403, "nope")
+
+    def test_attachment_errors_carry_them_too(self):
+        session = MagicMock()
+        session.get.return_value = make_mock_response("gone", status_code=410)
+        with pytest.raises(TodoistAPIError) as info:
+            TodoistClient("t", session=session).fetch_attachment_text("https://files.todoist.com/a.txt")
+        assert str(info.value) == "Failed to fetch attachment (410): https://files.todoist.com/a.txt"
+        assert (info.value.status, info.value.body) == (410, "gone")
+
+
+class TestProjectCalls:
+    def test_get_project_tasks_reads_every_page_and_keeps_subtasks(self):
+        session = MagicMock()
+        session.get.side_effect = [
+            make_mock_response({"results": [{"id": "a"}, {"id": "b", "parent_id": "a"}], "next_cursor": "n"}),
+            make_mock_response({"results": [{"id": "c"}, {"id": "d", "is_completed": True}], "next_cursor": None}),
+        ]
+        tasks = TodoistClient("t", session=session).get_project_tasks("p1")
+        assert [t["id"] for t in tasks] == ["a", "b", "c"]
+        assert [c.args[0] for c in session.get.call_args_list] == ["https://api.todoist.com/api/v1/tasks"] * 2
+        assert [c.kwargs["params"] for c in session.get.call_args_list] == [
+            {"project_id": "p1"}, {"project_id": "p1", "cursor": "n"},
+        ]
+
+    def test_create_project_posts_the_name(self):
+        session = MagicMock()
+        session.post.return_value = make_mock_response({"id": "p2", "name": "Inbox 2"})
+        assert TodoistClient("t", session=session).create_project("Inbox 2") == {"id": "p2", "name": "Inbox 2"}
+        session.post.assert_called_once_with(
+            "https://api.todoist.com/api/v1/projects", json={"name": "Inbox 2"}
+        )
+
+
+class TestDeleteComment:
+    def test_deletes_only_that_comment_without_parsing_a_body(self):
+        session = MagicMock()
+        resp = make_mock_response(None, status_code=204)
+        resp.json.side_effect = ValueError("no body")
+        session.delete.return_value = resp
+        assert TodoistClient("t", session=session).delete_comment("c1") is None
+        session.delete.assert_called_once_with("https://api.todoist.com/api/v1/comments/c1")
+        session.post.assert_not_called()
+
+    @given(st.text(min_size=1))
+    def test_no_id_can_reach_another_resource(self, comment_id):
+        session = MagicMock()
+        session.delete.return_value = make_mock_response(None, status_code=204)
+        TodoistClient("t", session=session).delete_comment(comment_id)
+        (url,), _ = session.delete.call_args
+        prefix = "https://api.todoist.com/api/v1/comments/"
+        assert url.startswith(prefix)
+        assert not set(url[len(prefix):]) & set("/?#")
