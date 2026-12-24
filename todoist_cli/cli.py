@@ -151,7 +151,19 @@ def cmd_create(args: argparse.Namespace) -> None:
     except (TodoistAPIError, overflow.OverflowProjectError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
-    _print_created(task)
+    if args.json:
+        _print_ids_json(task["id"], task)
+    else:
+        _print_created(task)
+
+
+def _print_ids_json(new_id: str, task: dict) -> None:
+    """--json output for create and comment: what an undo needs to find `new_id` again."""
+    print(json.dumps({
+        "id": new_id,
+        "project_id": task.get("project_id"),
+        "description": task.get("description") or "",
+    }))
 
 
 def _print_created(task: dict) -> None:
@@ -357,10 +369,15 @@ def _print_filtered_task(task: dict) -> None:
 def cmd_comment(args: argparse.Namespace) -> None:
     client = _get_client()
     try:
+        # Looked up before posting, so a failed lookup leaves no comment behind.
+        task = client.get_task(args.task_id) if args.json else None
         comment = client.add_comment(args.task_id, args.text)
     except TodoistAPIError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
+    if task is not None:
+        _print_ids_json(comment["id"], task)
+        return
     print(f"Added comment {comment.get('id', '?')} to task {args.task_id}")
 
 
@@ -1119,6 +1136,11 @@ def main() -> None:
         help=f'Create in "<Project> 2" when the project (default: Inbox) has {overflow.FULL_AT} or more '
         f"active tasks; Todoist's limit is {overflow.PROJECT_LIMIT}",
     )
+    p_create.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the new task's id, project_id and description as one JSON object",
+    )
 
     # --- list ---
     subparsers.add_parser(
@@ -1180,6 +1202,11 @@ def main() -> None:
     p_comment = subparsers.add_parser("comment", help="Add a comment to a task")
     p_comment.add_argument("task_id", help="Todoist task ID")
     p_comment.add_argument("text", help="Comment text (markdown)")
+    p_comment.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the comment's id and the task's project_id and description as one JSON object",
+    )
 
     # --- close ---
     p_close = subparsers.add_parser("close", help="Close (complete) a task by ID")
