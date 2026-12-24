@@ -1005,7 +1005,7 @@ def cmd_plan(args: argparse.Namespace) -> None:
     task_labels_by_id = {t["id"]: list(t.get("labels", [])) for t in tasks}
 
     inbox_id = next((p["id"] for p in projects if p.get("inbox_project")), None)
-    items = planner.build_items(tasks, inbox_id, today, config)
+    items = planner.build_items(tasks, inbox_id, today, config, overflow.recorded_ids(inbox_id))
     items_by_id = {item.id: item for item in items}
 
     result = planner.pack(items, capacity)

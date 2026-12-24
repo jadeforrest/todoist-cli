@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -340,15 +341,18 @@ def _task_date(field_value: dict | None) -> date | None:
 
 
 def _in_window(
-    t: dict, due_date: date | None, deadline: date | None, inbox_project_id: str | None, horizon_end: date
+    t: dict, due_date: date | None, deadline: date | None, inbox_project_id: str | None, horizon_end: date,
+    extra_inbox_ids: Collection[str] = (),
 ) -> bool:
-    """Has a date (or lives in the Inbox), and not every date it carries is past `horizon_end`.
+    """Has a date (or lives in the Inbox or an extra Inbox project), and not every date it carries is past `horizon_end`.
 
     The far-future upper bound only excludes a task when EVERY date it
     carries is beyond the horizon — a near deadline must still pull in
     a task whose due date alone is far out (e.g. a placeholder date).
     """
-    eligible = bool(t.get("due") or t.get("deadline")) or t.get("project_id") == inbox_project_id
+    project_id = t.get("project_id")
+    in_inbox = project_id == inbox_project_id or project_id in extra_inbox_ids
+    eligible = bool(t.get("due") or t.get("deadline")) or in_inbox
     if not eligible:
         return False
     relevant_dates = [d for d in (due_date, deadline) if d is not None]
@@ -383,11 +387,13 @@ def _pinning(t: dict) -> tuple[bool, str | None]:
 
 
 def build_items(
-    tasks: list[dict], inbox_project_id: str | None, today: date, config: PlanConfig
+    tasks: list[dict], inbox_project_id: str | None, today: date, config: PlanConfig,
+    extra_inbox_ids: Collection[str] = (),
 ) -> list[Item]:
     """Filter the open-task list down to the eligible, schedulable pool.
 
-    Eligible: has a due date or deadline, OR lives in the Inbox project. Then
+    Eligible: has a due date or deadline, OR lives in the Inbox project or one
+    of `extra_inbox_ids` (the Inbox's overflow project, see overflow.py). Then
     dropped if its only relevant date is further out than `eligibility_days`
     (an upper bound only — overdue items have no lower bound and stay in).
     A task with any open child is a container: it is kept (so it can still be
@@ -403,7 +409,7 @@ def build_items(
         due = t.get("due")
         due_date = _task_date(due)
         deadline = _task_date(t.get("deadline"))
-        if not _in_window(t, due_date, deadline, inbox_project_id, horizon_end):
+        if not _in_window(t, due_date, deadline, inbox_project_id, horizon_end, extra_inbox_ids):
             continue
 
         minutes = _item_minutes(t, t["id"] in container_ids, config.default_task_minutes)

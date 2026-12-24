@@ -605,8 +605,8 @@ label = "todone planned: planning ignores the plan's own split"
 
 [[mutant]]
 file = "todoist_cli/todone_core.py"
-old = "        tasks = [t for t in self.tasks if t.get(\"project_id\") == inbox_id and not t.get(\"section_id\")]"
-new = "        tasks = [t for t in self.tasks if t.get(\"project_id\") == inbox_id]"
+old = "            if (t.get(\"project_id\") == inbox_id or self._spilled(t)) and not t.get(\"section_id\")"
+new = "            if t.get(\"project_id\") == inbox_id or self._spilled(t)"
 label = "todone inbox: sectioned Inbox tasks shown in the Inbox panel"
 
 [[mutant]]
