@@ -670,8 +670,8 @@ label = "duration: create drops --duration on the floor"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "            duration_minutes=duration,\n        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Created task"
-new = "        )\n    except TodoistAPIError as exc:\n        print(f\"ERROR: {exc}\", file=sys.stderr)\n        sys.exit(1)\n\n    print(f\"Created task"
+old = "            duration_minutes=duration,\n        )"
+new = "        )"
 label = "duration: create_task call omits duration_minutes"
 
 [[mutant]]

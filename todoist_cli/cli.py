@@ -5,6 +5,8 @@ Usage:
     todoist create "Review PR" --due "tomorrow" --labels work,review
     todoist create "Fix bug" --description "See ticket #123" --priority 2
     todoist create "Ship ladder" --due "tomorrow" --deadline 2026-08-17
+    todoist create "Read later" --overflow    # goes in "Inbox 2" when the Inbox is
+                                              #   near Todoist's 300-task limit
 
     todoist list
 
@@ -59,7 +61,7 @@ from todoist_cli import paths
 # Real environment variables win over the file (load_dotenv doesn't override).
 load_dotenv(paths.config_dir() / ".env")
 
-from todoist_cli import due_edit, planner, tracker
+from todoist_cli import due_edit, overflow, planner, tracker
 from todoist_cli.client import TodoistClient, TodoistAPIError, is_text_attachment
 
 
@@ -128,21 +130,31 @@ def cmd_create(args: argparse.Namespace) -> None:
     duration = _validated_duration(args.duration)
 
     client = _get_client()
-    try:
-        task = client.create_task(
+
+    def create(project_id: str | None) -> dict:
+        return client.create_task(
             args.content,
             description=args.description,
-            project_id=args.project_id,
+            project_id=project_id,
             labels=labels,
             due_string=args.due,
             deadline_date=deadline,
             priority=api_priority,
             duration_minutes=duration,
         )
-    except TodoistAPIError as exc:
+
+    try:
+        if args.overflow:
+            task = overflow.create_task(client, args.project_id, create)
+        else:
+            task = create(args.project_id)
+    except (TodoistAPIError, overflow.OverflowProjectError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
+    _print_created(task)
 
+
+def _print_created(task: dict) -> None:
     print(f"Created task: {task['id']}")
     print(f"  Content:  {task['content']}")
     if task.get("description"):
@@ -1100,6 +1112,12 @@ def main() -> None:
     p_create.add_argument(
         "--duration",
         help="Time estimate, stored as the task's native duration, e.g. 15m, 1h, 1h30m",
+    )
+    p_create.add_argument(
+        "--overflow",
+        action="store_true",
+        help=f'Create in "<Project> 2" when the project (default: Inbox) has {overflow.FULL_AT} or more '
+        f"active tasks; Todoist's limit is {overflow.PROJECT_LIMIT}",
     )
 
     # --- list ---

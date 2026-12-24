@@ -9,7 +9,7 @@ import pytest
 import requests
 from hypothesis import given, strategies as st
 
-from todoist_cli import overflow
+from todoist_cli import cli, overflow
 from todoist_cli.client import TodoistAPIError, TodoistClient, TodoistNetworkError
 from todoist_cli.overflow import OverflowProjectError
 
@@ -412,3 +412,79 @@ class TestRetry:
         with pytest.raises(TodoistAPIError):
             create(session)
         assert len(session.posts("/tasks")) == 1 and session.posts("/projects") == []
+
+
+# ---------------------------------------------------------------------------
+# The command
+# ---------------------------------------------------------------------------
+
+
+def run(session, monkeypatch, *argv):
+    """Run `todoist ARGV` over a real client on the fake session; return the exit code."""
+    monkeypatch.setenv("TODOIST_API_TOKEN", "t")
+    monkeypatch.setattr(cli, "TodoistClient", lambda token: TodoistClient(token, session=session))
+    monkeypatch.setattr("sys.argv", ["todoist", *argv])
+    try:
+        cli.main()
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
+class TestCreateCommand:
+    def test_overflow_flag_spills_and_keeps_the_other_fields(self, monkeypatch, capsys):
+        session = FakeTodoist([INBOX, INBOX_2], {"in": 280})
+        argv = ["create", "x", "--overflow", "-d", "note", "-l", "a,b", "--due", "tomorrow",
+                "--deadline", "2026-12-31", "--priority", "1", "--duration", "30m"]
+        assert run(session, monkeypatch, *argv) == 0
+        assert session.posts("/tasks") == [{
+            "content": "x", "description": "note", "project_id": "in2", "labels": ["a", "b"],
+            "due_string": "tomorrow", "deadline_date": "2026-12-31", "priority": 4,
+            "duration": 30, "duration_unit": "minute",
+        }]
+        assert capsys.readouterr().out.startswith("Created task: t1\n")
+
+    def test_without_the_flag_only_the_create_is_sent(self, monkeypatch, capsys):
+        class Plain(FakeTodoist):
+            def post(self, url, json=None):
+                self.calls.append(("POST", url.removeprefix(TodoistClient.BASE_URL), json))
+                return Response({"id": "t1", "content": "x"})
+
+        session = Plain([INBOX, INBOX_2], {"in": 300})
+        assert run(session, monkeypatch, "create", "x") == 0
+        assert run(session, monkeypatch, "create", "x", "-p", "w") == 0
+        assert session.calls == [
+            ("POST", "/tasks", {"content": "x"}),
+            ("POST", "/tasks", {"content": "x", "project_id": "w"}),
+        ]
+        text = "Created task: t1\n  Content:  x\n  URL:      https://app.todoist.com/app/task/t1\n"
+        assert capsys.readouterr() == (text * 2, "")
+
+    def test_without_the_flag_a_full_project_is_just_an_error(self, monkeypatch, capsys):
+        session = FakeTodoist([INBOX, INBOX_2], {}, [Response(FULL_BODY, 403)])
+        assert run(session, monkeypatch, "create", "x") == 1
+        assert len(session.calls) == 1
+        assert capsys.readouterr() == ("", f"ERROR: Todoist API error 403 on POST /tasks: {FULL_BODY}\n")
+
+    @pytest.mark.parametrize("state, tasks, argv, message", [
+        ({}, {"in": 280, "in2": 280}, [], "'Inbox' and its overflow project 'Inbox 2' are both full"),
+        ({"in": "in2"}, {"in2": 280}, ["-p", "in2"], "'Inbox 2' is full"),
+        ({}, {}, ["-p", "zz"], "no project with id zz"),
+    ])
+    def test_nowhere_to_put_it_exits_1_and_creates_nothing(self, state, tasks, argv, message, monkeypatch, capsys):
+        record(state)
+        session = FakeTodoist([INBOX, INBOX_2], tasks)
+        assert run(session, monkeypatch, "create", "x", "--overflow", *argv) == 1
+        assert not [c for c in session.calls if c[0] == "POST"]
+        out, err = capsys.readouterr()
+        assert out == "" and err.startswith(f"ERROR: {message}")
+
+    @pytest.mark.parametrize("failure", [
+        Response(FULL_BODY, 429), Response("Invalid due date", 400), requests.exceptions.ReadTimeout("slow"),
+    ])
+    def test_other_failures_exit_1_without_a_retry(self, failure, monkeypatch, capsys):
+        session = FakeTodoist([INBOX, INBOX_2], {}, [failure])
+        assert run(session, monkeypatch, "create", "x", "--overflow") == 1
+        assert len(session.posts("/tasks")) == 1
+        out, err = capsys.readouterr()
+        assert out == "" and err.startswith("ERROR: ")
