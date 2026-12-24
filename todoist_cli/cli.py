@@ -5,11 +5,14 @@ Usage:
     todoist create "Review PR" --due "tomorrow" --labels work,review
     todoist create "Fix bug" --description "See ticket #123" --priority 2
     todoist create "Ship ladder" --due "tomorrow" --deadline 2026-08-17
+    todoist create "Read later" --overflow    # goes in "Inbox 2" when the Inbox is
+                                              #   near Todoist's 300-task limit
 
     todoist list
 
     todoist update TASK_ID --due "Jun 4 2026"
     todoist update TASK_ID --deadline 2026-09-26
+    todoist update TASK_ID --clear-deadline
     todoist update TASK_ID --priority 2 --labels work,urgent
 
 Two date fields, two meanings: --due is when you plan to do the work, --deadline
@@ -25,6 +28,12 @@ is when it has to be done by. A committed or externally-imposed date belongs in
 
     todoist log client call         # like start, but no Todoist task behind it
     todoist log "Acme call" -d "intro with CTO"
+
+    todoist comment TASK_ID "text"
+    todoist comment-delete COMMENT_ID         # permanent
+
+    todoist create "Buy milk" --json          # one JSON object: id, project_id, description
+    todoist comment TASK_ID "text" --json     # the comment's id, the task's project_id, description
 
     todoist close TASK_ID
 
@@ -59,7 +68,7 @@ from todoist_cli import paths
 # Real environment variables win over the file (load_dotenv doesn't override).
 load_dotenv(paths.config_dir() / ".env")
 
-from todoist_cli import due_edit, planner, tracker
+from todoist_cli import due_edit, overflow, planner, tracker
 from todoist_cli.client import TodoistClient, TodoistAPIError, is_text_attachment
 
 
@@ -128,22 +137,44 @@ def cmd_create(args: argparse.Namespace) -> None:
     duration = _validated_duration(args.duration)
 
     client = _get_client()
-    try:
-        task = client.create_task(
+
+    def create(project_id: str | None) -> dict:
+        return client.create_task(
             args.content,
             description=args.description,
-            project_id=args.project_id,
+            project_id=project_id,
             labels=labels,
             due_string=args.due,
             deadline_date=deadline,
             priority=api_priority,
             duration_minutes=duration,
         )
-    except TodoistAPIError as exc:
+
+    try:
+        if args.overflow:
+            task = overflow.create_task(client, args.project_id, create)
+        else:
+            task = create(args.project_id)
+    except (TodoistAPIError, overflow.OverflowProjectError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
+    if args.json:
+        _print_ids_json(task["id"], task)
+    else:
+        _print_created(task)
 
-    print(f"Created task: {task['id']}")
+
+def _print_ids_json(new_id: str, task: dict) -> None:
+    """--json output for create and comment: what an undo needs to find `new_id` again."""
+    print(json.dumps({
+        "id": new_id,
+        "project_id": task.get("project_id"),
+        "description": task.get("description") or "",
+    }))
+
+
+def _print_fields(task: dict) -> None:
+    """The lines create and update both print about a task."""
     print(f"  Content:  {task['content']}")
     if task.get("description"):
         print(f"  Desc:     {task['description']}")
@@ -153,6 +184,11 @@ def cmd_create(args: argparse.Namespace) -> None:
         print(f"  Due:      {task['due'].get('string', task['due'].get('date', ''))}")
     if task.get("deadline"):
         print(f"  Deadline: {task['deadline'].get('date', '')}")
+
+
+def _print_created(task: dict) -> None:
+    print(f"Created task: {task['id']}")
+    _print_fields(task)
     if (task.get("duration") or {}).get("amount"):
         print(f"  Duration: {task['duration']['amount']} {task['duration'].get('unit', 'minute')}")
     print(f"  URL:      {_task_url(task)}")
@@ -185,7 +221,11 @@ def cmd_update(args: argparse.Namespace) -> None:
 
     deadline = _validated_deadline(args.deadline)
 
-    if all(
+    # Passed only when set: False is "not None", so _write_update would send an
+    # empty update for an occurrence move alone.
+    clear = {"clear_deadline": True} if args.clear_deadline else {}
+
+    if not clear and all(
         v is None
         for v in (args.content, args.description, labels, args.due, deadline, api_priority)
     ):
@@ -208,21 +248,14 @@ def cmd_update(args: argparse.Namespace) -> None:
             due_string=edit.due_string,
             deadline_date=deadline,
             priority=api_priority,
+            **clear,
         )
     except (TodoistAPIError, due_edit.DueEditError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
 
     print(f"Updated task: {task['id']}")
-    print(f"  Content:  {task['content']}")
-    if task.get("description"):
-        print(f"  Desc:     {task['description']}")
-    if task.get("labels"):
-        print(f"  Labels:   {', '.join(task['labels'])}")
-    if task.get("due"):
-        print(f"  Due:      {task['due'].get('string', task['due'].get('date', ''))}")
-    if task.get("deadline"):
-        print(f"  Deadline: {task['deadline'].get('date', '')}")
+    _print_fields(task)
     print(f"  URL:      {_task_url(task)}")
 
 
@@ -345,11 +378,28 @@ def _print_filtered_task(task: dict) -> None:
 def cmd_comment(args: argparse.Namespace) -> None:
     client = _get_client()
     try:
+        # Looked up before posting, so a failed lookup leaves no comment behind.
+        task = client.get_task(args.task_id) if args.json else None
         comment = client.add_comment(args.task_id, args.text)
     except TodoistAPIError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
+    if task is not None:
+        _print_ids_json(comment["id"], task)
+        return
     print(f"Added comment {comment.get('id', '?')} to task {args.task_id}")
+
+
+def cmd_comment_delete(args: argparse.Namespace) -> None:
+    client = _get_client()
+    try:
+        client.delete_comment(args.comment_id)
+    except TodoistAPIError as exc:
+        print(f"ERROR: could not delete comment {args.comment_id}: {exc}", file=sys.stderr)
+        if exc.status == 404:
+            print("It may already be deleted.", file=sys.stderr)
+        sys.exit(1)
+    print(f"Deleted comment: {args.comment_id}")
 
 
 def _print_text_attachments(client: TodoistClient, task_id: str) -> None:
@@ -993,7 +1043,7 @@ def cmd_plan(args: argparse.Namespace) -> None:
     task_labels_by_id = {t["id"]: list(t.get("labels", [])) for t in tasks}
 
     inbox_id = next((p["id"] for p in projects if p.get("inbox_project")), None)
-    items = planner.build_items(tasks, inbox_id, today, config)
+    items = planner.build_items(tasks, inbox_id, today, config, overflow.recorded_ids(inbox_id))
     items_by_id = {item.id: item for item in items}
 
     result = planner.pack(items, capacity)
@@ -1101,6 +1151,17 @@ def main() -> None:
         "--duration",
         help="Time estimate, stored as the task's native duration, e.g. 15m, 1h, 1h30m",
     )
+    p_create.add_argument(
+        "--overflow",
+        action="store_true",
+        help=f'Create in "<Project> 2" when the project (default: Inbox) has {overflow.FULL_AT} or more '
+        f"active tasks; Todoist's limit is {overflow.PROJECT_LIMIT}",
+    )
+    p_create.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the new task's id, project_id and description as one JSON object",
+    )
 
     # --- list ---
     subparsers.add_parser(
@@ -1121,9 +1182,13 @@ def main() -> None:
         "--due",
         help='When you plan to do the work, e.g. "Jun 4 2026", "tomorrow"',
     )
-    p_update.add_argument(
+    update_deadline = p_update.add_mutually_exclusive_group()
+    update_deadline.add_argument(
         "--deadline",
         help="When the task must be done by, as YYYY-MM-DD (no natural language)",
+    )
+    update_deadline.add_argument(
+        "--clear-deadline", action="store_true", help="Remove the task's deadline",
     )
     p_update.add_argument(
         "--priority",
@@ -1162,6 +1227,15 @@ def main() -> None:
     p_comment = subparsers.add_parser("comment", help="Add a comment to a task")
     p_comment.add_argument("task_id", help="Todoist task ID")
     p_comment.add_argument("text", help="Comment text (markdown)")
+    p_comment.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the comment's id and the task's project_id and description as one JSON object",
+    )
+
+    # --- comment-delete ---
+    p_comment_delete = subparsers.add_parser("comment-delete", help="Permanently delete one comment by ID")
+    p_comment_delete.add_argument("comment_id", help="Todoist comment ID (not the task's)")
 
     # --- close ---
     p_close = subparsers.add_parser("close", help="Close (complete) a task by ID")
@@ -1216,6 +1290,7 @@ def main() -> None:
         "search": cmd_search,
         "filter": cmd_filter,
         "comment": cmd_comment,
+        "comment-delete": cmd_comment_delete,
         "close": cmd_close,
         "plan": cmd_plan,
         "start": cmd_start,

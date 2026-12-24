@@ -3,7 +3,7 @@
 import uuid
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -33,7 +33,25 @@ def is_text_attachment(attachment: dict) -> bool:
 
 
 class TodoistAPIError(Exception):
-    """Raised when the Todoist API returns a non-2xx response."""
+    """Raised when the Todoist API returns a non-2xx response.
+
+    ``status`` and ``body`` are the HTTP status code and response text, or None
+    when there was no response (or the error isn't an HTTP one).
+    """
+
+    def __init__(self, *args, status: Optional[int] = None, body: Optional[str] = None):
+        super().__init__(*args)
+        self.status = status
+        self.body = body
+
+
+def _response_error(resp: requests.Response, request: str) -> TodoistAPIError:
+    """The error for a non-2xx response to `request` ("GET /tasks")."""
+    return TodoistAPIError(
+        f"Todoist API error {resp.status_code} on {request}: {resp.text}",
+        status=resp.status_code,
+        body=resp.text,
+    )
 
 
 class TodoistNetworkError(TodoistAPIError):
@@ -104,9 +122,7 @@ class TodoistClient:
         except requests.exceptions.RequestException as exc:
             raise TodoistNetworkError(f"Network error on GET {path}: {exc}") from exc
         if not resp.ok:
-            raise TodoistAPIError(
-                f"Todoist API error {resp.status_code} on GET {path}: {resp.text}"
-            )
+            raise _response_error(resp, f"GET {path}")
         return resp.json()
 
     def _get_all(self, path: str, params: dict) -> list[dict]:
@@ -135,10 +151,17 @@ class TodoistClient:
         except requests.exceptions.RequestException as exc:
             raise TodoistNetworkError(f"Network error on POST {path}: {exc}") from exc
         if not resp.ok:
-            raise TodoistAPIError(
-                f"Todoist API error {resp.status_code} on POST {path}: {resp.text}"
-            )
+            raise _response_error(resp, f"POST {path}")
         return resp
+
+    def _delete(self, path: str) -> None:
+        """DELETE a resource. Success is an empty 204, so no body is parsed."""
+        try:
+            resp = self._session.delete(f"{self.BASE_URL}{path}")
+        except requests.exceptions.RequestException as exc:
+            raise TodoistNetworkError(f"Network error on DELETE {path}: {exc}") from exc
+        if not resp.ok:
+            raise _response_error(resp, f"DELETE {path}")
 
     def get_open_tasks_by_label(self, label: str) -> list[dict]:
         """Return all open (incomplete) tasks that have the given label.
@@ -171,6 +194,19 @@ class TodoistClient:
         """
         params: dict = {}
         return [t for t in self._get_all("/tasks", params) if not t.get("is_completed", False)]
+
+    def get_project_tasks(self, project_id: str) -> list[dict]:
+        """Return every active task in one project, subtasks included.
+
+        Follows pagination via next_cursor, so the length is the number that
+        counts towards Todoist's 300 active tasks per project.
+        """
+        params: dict = {"project_id": project_id}
+        return [t for t in self._get_all("/tasks", params) if not t.get("is_completed", False)]
+
+    def create_project(self, name: str) -> dict:
+        """Create a project and return it (``id``, ``name``, ...)."""
+        return self._post_json("/projects", {"name": name})
 
     def get_projects(self) -> list[dict]:
         """Return all projects. Each has ``id``, ``name``, and ``inbox_project`` (bool).
@@ -227,9 +263,7 @@ class TodoistClient:
                 f"Network error on POST /tasks/{task_id}/move: {exc}"
             ) from exc
         if not resp.ok:
-            raise TodoistAPIError(
-                f"Todoist API error {resp.status_code} on POST /tasks/{task_id}/move: {resp.text}"
-            )
+            raise _response_error(resp, f"POST /tasks/{task_id}/move")
         # The move endpoint's success body isn't used by callers, so tolerate a
         # missing or non-JSON body (e.g. 204 No Content) rather than letting a
         # JSONDecodeError escape as an uncaught, non-TodoistAPIError exception.
@@ -259,6 +293,15 @@ class TodoistClient:
         """Replace a comment's text and return the updated comment."""
         return self._post_json(f"/comments/{comment_id}", {"content": content})
 
+    def delete_comment(self, comment_id: str) -> None:
+        """Permanently delete one comment.
+
+        The session retries a DELETE on a 5xx, so a 404 can mean an earlier
+        attempt already deleted it. The id is quoted: an id like "../tasks/1"
+        must not turn into a DELETE of something else.
+        """
+        self._delete(f"/comments/{quote(comment_id, safe='')}")
+
     def get_task(self, task_id: str) -> dict:
         """Return one task by id."""
         return self._get(f"/tasks/{task_id}")
@@ -287,7 +330,9 @@ class TodoistClient:
             raise TodoistNetworkError(f"Network error fetching attachment: {exc}") from exc
         if not resp.ok:
             raise TodoistAPIError(
-                f"Failed to fetch attachment ({resp.status_code}): {url}"
+                f"Failed to fetch attachment ({resp.status_code}): {url}",
+                status=resp.status_code,
+                body=resp.text,
             )
         return resp.text
 
@@ -431,7 +476,7 @@ class TodoistClient:
         except requests.exceptions.RequestException as exc:
             raise TodoistNetworkError(f"Network error on POST /sync: {exc}") from exc
         if not resp.ok:
-            raise TodoistAPIError(f"Todoist API error {resp.status_code} on POST /sync: {resp.text}")
+            raise _response_error(resp, "POST /sync")
         status = resp.json().get("sync_status", {}).get(command_id)
         if status != "ok":
             raise TodoistAPIError(f"Todoist sync item_update failed for {task_id}: {status}")

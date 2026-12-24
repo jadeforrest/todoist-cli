@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
 
-from . import cli, due_edit, planner, tracker
+from . import cli, due_edit, overflow, planner, tracker
 
 BUSY_CACHE_SECONDS = 15 * 60
 NO_DATE = "no date"
@@ -103,6 +103,8 @@ class Todone:
     tasks: list[dict] = field(default_factory=list)
     projects: list[dict] = field(default_factory=list)
     sections: list[dict] = field(default_factory=list)
+    # The Inbox's recorded overflow project, read on each refresh; empty when there is none.
+    inbox_overflow_ids: frozenset[str] = frozenset()
     capacity_overrides: dict[date, int] = field(default_factory=dict)
     timers: dict[str, Timer] = field(default_factory=dict)
     draft: Draft | None = None
@@ -119,6 +121,7 @@ class Todone:
         client = self.services.client
         self.tasks = client.get_all_open_tasks()
         self.projects = client.get_projects()
+        self.inbox_overflow_ids = overflow.recorded_ids(self._inbox_id())
         self.sections = client.get_sections()
         self._load_busy(force_calendar)
         return self.snapshot()
@@ -189,16 +192,27 @@ class Todone:
 
     def _items(self) -> list[planner.Item]:
         _, today = self._today()
-        return planner.build_items(self.tasks, self._inbox_id(), today, self.services.config)
+        return planner.build_items(
+            self.tasks, self._inbox_id(), today, self.services.config, self.inbox_overflow_ids
+        )
+
+    def _spilled(self, task: dict) -> bool:
+        """An undated task in the Inbox's overflow project, which counts as an Inbox task."""
+        dated = task.get("due") or task.get("deadline")
+        return not dated and task.get("project_id") in self.inbox_overflow_ids
 
     def _inbox_items(self) -> list[planner.Item]:
-        """Every open task in the Inbox itself, outside its sections, whatever its date."""
+        """Every open task in the Inbox itself, outside its sections, whatever its date,
+        plus the undated ones in its overflow project."""
         _, today = self._today()
         inbox_id = self._inbox_id()
-        tasks = [t for t in self.tasks if t.get("project_id") == inbox_id and not t.get("section_id")]
+        tasks = [
+            t for t in self.tasks
+            if (t.get("project_id") == inbox_id or self._spilled(t)) and not t.get("section_id")
+        ]
         # build_items drops far-dated work; the Inbox panel shows all of it.
         config = dataclasses.replace(self.services.config, eligibility_days=36500)
-        return planner.build_items(tasks, inbox_id, today, config)
+        return planner.build_items(tasks, inbox_id, today, config, self.inbox_overflow_ids)
 
     # -- snapshot --------------------------------------------------------
 
