@@ -12,6 +12,7 @@ Usage:
 
     todoist update TASK_ID --due "Jun 4 2026"
     todoist update TASK_ID --deadline 2026-09-26
+    todoist update TASK_ID --clear-deadline
     todoist update TASK_ID --priority 2 --labels work,urgent
 
 Two date fields, two meanings: --due is when you plan to do the work, --deadline
@@ -27,6 +28,12 @@ is when it has to be done by. A committed or externally-imposed date belongs in
 
     todoist log client call         # like start, but no Todoist task behind it
     todoist log "Acme call" -d "intro with CTO"
+
+    todoist comment TASK_ID "text"
+    todoist comment-delete COMMENT_ID         # permanent
+
+    todoist create "Buy milk" --json          # one JSON object: id, project_id, description
+    todoist comment TASK_ID "text" --json     # the comment's id, the task's project_id, description
 
     todoist close TASK_ID
 
@@ -166,8 +173,8 @@ def _print_ids_json(new_id: str, task: dict) -> None:
     }))
 
 
-def _print_created(task: dict) -> None:
-    print(f"Created task: {task['id']}")
+def _print_fields(task: dict) -> None:
+    """The lines create and update both print about a task."""
     print(f"  Content:  {task['content']}")
     if task.get("description"):
         print(f"  Desc:     {task['description']}")
@@ -177,6 +184,11 @@ def _print_created(task: dict) -> None:
         print(f"  Due:      {task['due'].get('string', task['due'].get('date', ''))}")
     if task.get("deadline"):
         print(f"  Deadline: {task['deadline'].get('date', '')}")
+
+
+def _print_created(task: dict) -> None:
+    print(f"Created task: {task['id']}")
+    _print_fields(task)
     if (task.get("duration") or {}).get("amount"):
         print(f"  Duration: {task['duration']['amount']} {task['duration'].get('unit', 'minute')}")
     print(f"  URL:      {_task_url(task)}")
@@ -243,15 +255,7 @@ def cmd_update(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     print(f"Updated task: {task['id']}")
-    print(f"  Content:  {task['content']}")
-    if task.get("description"):
-        print(f"  Desc:     {task['description']}")
-    if task.get("labels"):
-        print(f"  Labels:   {', '.join(task['labels'])}")
-    if task.get("due"):
-        print(f"  Due:      {task['due'].get('string', task['due'].get('date', ''))}")
-    if task.get("deadline"):
-        print(f"  Deadline: {task['deadline'].get('date', '')}")
+    _print_fields(task)
     print(f"  URL:      {_task_url(task)}")
 
 

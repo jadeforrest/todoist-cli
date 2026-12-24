@@ -868,3 +868,121 @@ file = "todoist_cli/cli.py"
 old = "        if item.crm:\n            continue  # defence in depth: a hand-built change list must not relabel these"
 new = ""
 label = "_apply_plan: CRM label change written"
+
+# --- overflow projects, and the ids and deletes undo needs -------------------
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = "    return count < FULL_AT"
+new = "    return count <= FULL_AT"
+label = "overflow: < -> <= 280 (a target at exactly 280 still takes the task)"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = "    return count < FULL_AT"
+new = "    return count < FULL_AT - 1"
+label = "overflow: spills one task early, at 279"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = "FULL_AT = 280"
+new = "FULL_AT = 300"
+label = "overflow: cutoff moved to Todoist's own limit (no headroom)"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = "    if overflow_id is not None and has_room(overflow_count):"
+new = "    if overflow_id is not None:"
+label = "overflow: a full overflow project is still used"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = " or exc.status == 429:"
+new = ":"
+label = "overflow error match: a rate limit is retried"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = "not 400 <= exc.status < 500"
+new = "not 400 <= exc.status < 600"
+label = "overflow error match: a 5xx is retried (the task may exist already)"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = 'return _PROJECT_FULL_RE.search(exc.body or "") is not None'
+new = "return True"
+label = "overflow error match: any 4xx is retried"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = 'r"\bMAX_ITEMS_LIMIT_REACHED\b"'
+new = 'r"\bNO_SUCH_TAG\b"'
+label = "overflow error match: the error tag alone is not recognised"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = '''r'|\b(?:item|task) limit\b[^".]*\bproject\b''''
+new = '''r'|\b(?:item|task) limit\b''''
+label = "overflow error match: any task limit counts, not just a project's"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = "        if not (may_spill and is_project_full_error(exc)):"
+new = "        if not is_project_full_error(exc):"
+label = "overflow: a failed create in the overflow project is retried"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = '    others = [p for p in projects if p["id"] != target["id"]]'
+new = "    others = projects"
+label = "overflow: a project can be its own overflow"
+
+[[mutant]]
+file = "todoist_cli/overflow.py"
+old = '    if _is_overflow_project(target["id"], state):'
+new = "    if False:"
+label = "overflow: '<Project> 2 2' gets created"
+
+[[mutant]]
+file = "todoist_cli/client.py"
+old = '        params: dict = {"project_id": project_id}'
+new = "        params: dict = {}"
+label = "get_project_tasks: counts every project's tasks"
+
+[[mutant]]
+file = "todoist_cli/client.py"
+old = "{quote(comment_id, safe='')}"
+new = "{comment_id}"
+label = "delete_comment: an id like ../tasks/1 deletes something else"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = " or project_id in extra_inbox_ids"
+new = ""
+label = "_in_window: undated overflow tasks are not planned"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = ", overflow.recorded_ids(inbox_id))"
+new = ")"
+label = "cmd_plan: the recorded Inbox overflow is ignored"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        return not dated and task.get"
+new = "        return task.get"
+label = "todone inbox: dated overflow tasks shown in the Inbox panel"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = '{"clear_deadline": True} if args.clear_deadline else {}'
+new = '{"clear_deadline": args.clear_deadline}'
+label = "cmd_update: clear_deadline=False sent (an empty update for a move alone)"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = """        task = client.get_task(args.task_id) if args.json else None
+        comment = client.add_comment(args.task_id, args.text)"""
+new = """        comment = client.add_comment(args.task_id, args.text)
+        task = client.get_task(args.task_id) if args.json else None"""
+label = "comment --json: a failed lookup leaves a comment behind"

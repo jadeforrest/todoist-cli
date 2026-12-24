@@ -53,7 +53,8 @@ project's own `tools/swift_mutate.py` is the substitute and is run separately.
 
 Mutate list: `todoist_cli/planner.py`, `todoist_cli/tracker.py`, `todoist_cli/todone_core.py`,
 `todoist_cli/paths.py`, `todoist_cli/due_edit.py`. 3,928 mutants, ~20 min cold. Survivor names:
-`tools/mutation-baseline.txt`. Compare per-file scores and survivor lists, never the composite
+`tools/mutation-baseline.txt`. `overflow.py` joined the list on 2026-12-24 and has no baseline
+yet. Compare per-file scores and survivor lists, never the composite
 across a changed list. mutmut numbers mutants by position within a function, so editing a
 function renumbers its survivors: compare their diffs (`mutmut show`), not just names.
 

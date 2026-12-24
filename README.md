@@ -179,9 +179,9 @@ So a P3 with a deadline ranks with a bare P1.
 
 A task is in the plan if it's open **and** either:
 - it has a due date or a deadline, or
-- it's in your **Inbox**, dated or not.
+- it's in your **Inbox**, dated or not. An undated task in the Inbox's overflow project counts too, once `todoist create --overflow` has recorded one (see [Overflow projects](#overflow-projects)).
 
-Undated tasks in other projects are ignored, so keep someday/maybe work out of the Inbox. A task whose dates are all more than `eligibility_days` (default 14) away is left out. Overdue work is always included.
+Todone follows the same rule. Undated tasks in other projects are ignored, so keep someday/maybe work out of the Inbox. A task whose dates are all more than `eligibility_days` (default 14) away is left out. Overdue work is always included.
 
 ### Pinning: times of day and `@fixed`
 
@@ -234,15 +234,20 @@ Writing back an interval rule would shift every later occurrence. [docs/recurrin
 
 | Command | What it does |
 |---|---|
-| `todoist create "Title" [--due D] [--deadline YYYY-MM-DD] [--priority 1-4] [--labels a,b] [-d text] [-p PROJECT_ID]` | Create a task |
+| `todoist create "Title" [--due D] [--deadline YYYY-MM-DD] [--priority 1-4] [--labels a,b] [-d text] [-p PROJECT_ID] [--duration 30m] [--overflow] [--json]` | Create a task |
 | `todoist list` | All open tasks, highest priority first |
-| `todoist update TASK_ID [--content T] [--due D] [--deadline YYYY-MM-DD] [--priority N] [--labels a,b] [-d text]` | Change a task (`--labels` replaces the existing set) |
+| `todoist update TASK_ID [--content T] [--due D] [--deadline YYYY-MM-DD \| --clear-deadline] [--priority N] [--labels a,b] [-d text]` | Change a task (`--labels` replaces the existing set) |
 | `todoist search --label NAME [--attachments] [--json]` | Open tasks with a label, optionally printing text attachments |
 | `todoist filter "today \| overdue" [--comments] [--json]` | Open tasks matching any Todoist filter query |
-| `todoist comment TASK_ID "text"` | Add a Markdown comment to a task |
+| `todoist comment TASK_ID "text" [--json]` | Add a Markdown comment to a task |
+| `todoist comment-delete COMMENT_ID` | Permanently delete one comment |
 | `todoist close TASK_ID` | Complete a task |
 
-`--json` prints the raw task objects, for scripting.
+On `search` and `filter`, `--json` prints the raw task objects, for scripting. On `create` and `comment` it prints one object with `id`, `project_id` and `description`: the new task's, or the new comment's `id` with its task's `project_id` and `description`.
+
+### Overflow projects
+
+Todoist allows 300 active tasks per project, subtasks included. With `--overflow`, `create` counts the project's active tasks first (the Inbox unless you pass `-p`). At 280 or more it puts the task in "<Project> 2", creating that project if there isn't one, and it stops with an error when that is at 280 too. The overflow project's id is recorded in `~/.local/state/todoist-cli/overflow.json`, so you can rename the project.
 
 ## Todone (Mac app)
 
