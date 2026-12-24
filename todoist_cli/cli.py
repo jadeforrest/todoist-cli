@@ -209,7 +209,11 @@ def cmd_update(args: argparse.Namespace) -> None:
 
     deadline = _validated_deadline(args.deadline)
 
-    if all(
+    # Passed only when set: False is "not None", so _write_update would send an
+    # empty update for an occurrence move alone.
+    clear = {"clear_deadline": True} if args.clear_deadline else {}
+
+    if not clear and all(
         v is None
         for v in (args.content, args.description, labels, args.due, deadline, api_priority)
     ):
@@ -232,6 +236,7 @@ def cmd_update(args: argparse.Namespace) -> None:
             due_string=edit.due_string,
             deadline_date=deadline,
             priority=api_priority,
+            **clear,
         )
     except (TodoistAPIError, due_edit.DueEditError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -1173,9 +1178,13 @@ def main() -> None:
         "--due",
         help='When you plan to do the work, e.g. "Jun 4 2026", "tomorrow"',
     )
-    p_update.add_argument(
+    update_deadline = p_update.add_mutually_exclusive_group()
+    update_deadline.add_argument(
         "--deadline",
         help="When the task must be done by, as YYYY-MM-DD (no natural language)",
+    )
+    update_deadline.add_argument(
+        "--clear-deadline", action="store_true", help="Remove the task's deadline",
     )
     p_update.add_argument(
         "--priority",

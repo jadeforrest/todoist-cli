@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from todoist_cli import overflow
+from todoist_cli import cli, overflow
 from todoist_cli.client import TodoistAPIError, TodoistClient, TodoistNetworkError
 from tests.test_overflow import INBOX, INBOX_2, FakeTodoist, run
 from tests.test_cli import _run_cli
@@ -92,6 +92,48 @@ class TestCommentJson:
 
         assert run_failing(["comment", "t1", "hi", "--json"], setup)[0] == 1
         assert capsys.readouterr() == ("", "ERROR: 500\n")
+
+
+def http_session(task):
+    """A session whose GETs and POSTs all succeed, returning `task`."""
+    session = MagicMock()
+    for method in (session.get, session.post):
+        method.return_value.ok = True
+        method.return_value.json.return_value = task
+    return session
+
+
+class TestClearDeadline:
+    def test_alone_sends_a_null_deadline(self, monkeypatch, capsys):
+        session = http_session(TASK)
+        assert run(session, monkeypatch, "update", "t1", "--clear-deadline") == 0
+        session.post.assert_called_once_with(
+            f"{TodoistClient.BASE_URL}/tasks/t1", json={"deadline_date": None}
+        )
+        assert capsys.readouterr().out.startswith("Updated task: t1\n")
+
+    def test_combines_with_other_fields(self, monkeypatch):
+        session = http_session(TASK)
+        assert run(session, monkeypatch, "update", "t1", "--clear-deadline", "--content", "New") == 0
+        assert session.post.call_args.kwargs["json"] == {"content": "New", "deadline_date": None}
+
+    def test_with_a_deadline_is_a_usage_error(self, monkeypatch, capsys):
+        session = http_session(TASK)
+        argv = ["update", "t1", "--clear-deadline", "--deadline", "2026-12-31"]
+        assert run(session, monkeypatch, *argv) == 2
+        session.post.assert_not_called()
+        assert "not allowed with argument" in capsys.readouterr().err
+
+    def test_an_occurrence_move_alone_sends_no_empty_update(self, monkeypatch):
+        recurring = {**TASK, "due": {"date": "2026-12-03", "string": "every! 7 days", "is_recurring": True}}
+        client = MagicMock()
+        client.get_task.return_value = recurring
+        monkeypatch.setenv("TODOIST_API_TOKEN", "t")
+        monkeypatch.setattr(cli, "TodoistClient", lambda token: client)
+        monkeypatch.setattr("sys.argv", ["todoist", "update", "t1", "--due", "2099-12-07"])
+        cli.main()
+        client.update_task.assert_not_called()
+        client.reschedule_recurring.assert_called_once_with("t1", "2099-12-07", "every! 7 days")
 
 
 class TestCommentDelete:
