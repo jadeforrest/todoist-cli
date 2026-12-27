@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import re
 import sys
 from datetime import date, datetime, time, timedelta
 
@@ -25,11 +26,13 @@ class FakeClient:
         self.labels = [{"id": f"l{i}", "name": n} for i, n in enumerate(labels)]
         self.comments: dict[str, list[dict]] = {}
         self.closed: list[str] = []
+        # Completed tasks: gone from the open list, still returned by get_task.
+        self.done: dict[str, dict] = {}
         self._ids = itertools.count(1)
 
     def _get_task(self, task_id: str) -> dict:
         if task_id not in self.tasks:
-            raise TodoistAPIError(f"Todoist API error 404 on GET /tasks/{task_id}: not found")
+            raise TodoistAPIError(f"Todoist API error 404 on GET /tasks/{task_id}: not found", status=404)
         return self.tasks[task_id]
 
     def get_all_open_tasks(self) -> list[dict]:
@@ -45,7 +48,7 @@ class FakeClient:
         return copy.deepcopy(self.labels)
 
     def get_task(self, task_id: str) -> dict:
-        return copy.deepcopy(self._get_task(task_id))
+        return copy.deepcopy(self.done.get(task_id) or self._get_task(task_id))
 
     def get_task_comments(self, task_id: str) -> list[dict]:
         return copy.deepcopy(self.comments.get(task_id, []))
@@ -68,9 +71,14 @@ class FakeClient:
         raise TodoistAPIError(f"Todoist API error 404 on POST /comments/{comment_id}: not found")
 
     def close_task(self, task_id: str) -> None:
-        self._get_task(task_id)
+        """Complete a task as Todoist does: a recurring one moves to its next date, any other is checked off."""
+        task = self._get_task(task_id)
         self.closed.append(task_id)
-        del self.tasks[task_id]
+        due = task.get("due") or {}
+        if due.get("is_recurring"):
+            due["date"] = _next_occurrence(due)
+        else:
+            self.done[task_id] = {**self.tasks.pop(task_id), "checked": True}
 
     def create_task(self, content: str, *, description=None, project_id=None, labels=None,
                     due_string=None, deadline_date=None, priority=None) -> dict:
@@ -117,6 +125,13 @@ class FakeClient:
 
     def reschedule_recurring(self, task_id: str, due_date: str, rule: str) -> None:
         self._get_task(task_id)["due"] = {"date": due_date, "string": rule, "is_recurring": True}
+
+
+def _next_occurrence(due: dict) -> str:
+    """The next date of a recurring due: "every N days" moves N days, anything else a week."""
+    match = re.search(r"every!? (\d+) days?", due.get("string") or "")
+    days = int(match.group(1)) if match else 7
+    return (date.fromisoformat(due["date"][:10]) + timedelta(days=days)).isoformat()
 
 
 def _parse_due_string(text: str) -> dict:
@@ -208,6 +223,38 @@ def fake_busy(tz):
         return busy
 
     return fetch
+
+
+class FakeCalendar:
+    """The Schedule button's calendar in memory, holding events in Google's own shape."""
+
+    def __init__(self):
+        self.events: dict[str, dict] = {}
+        self._ids = itertools.count(1)
+
+    def list(self, private_prop: str, start: datetime, end: datetime) -> list[dict]:
+        key, _, value = private_prop.partition("=")
+        return [
+            copy.deepcopy(e) for e in self.events.values()
+            if e["extendedProperties"]["private"].get(key) == value
+            and datetime.fromisoformat(e["end"]["dateTime"]) > start
+            and datetime.fromisoformat(e["start"]["dateTime"]) < end
+        ]
+
+    def create(self, summary: str, start: datetime, end: datetime, description: str,
+               private_props: dict[str, str]) -> str:
+        event_id = f"e{next(self._ids)}"
+        self.events[event_id] = {
+            "id": event_id, "status": "confirmed", "summary": summary, "description": description,
+            "start": {"dateTime": start.isoformat()}, "end": {"dateTime": end.isoformat()},
+            "transparency": "transparent", "extendedProperties": {"private": dict(private_props)},
+        }
+        print(f"[fake] scheduled {summary!r} {start.isoformat()} -> {end.isoformat()}", file=sys.stderr)
+        return event_id
+
+    def delete(self, event_id: str) -> None:
+        self.events.pop(event_id, None)
+        print(f"[fake] deleted event {event_id}", file=sys.stderr)
 
 
 def fake_write_event(title, start, end, description=None, color=None) -> tuple[bool, str]:

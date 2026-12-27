@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import tomllib
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from todoist_cli import paths
@@ -616,6 +617,23 @@ def run_timer(start: datetime) -> datetime:
     return datetime.now().astimezone()
 
 
+def _run_gog(cmd: list[str], doing: str, unexplained: str) -> str:
+    """Run a gog command and return its stdout; RuntimeError with gog's own message on failure.
+
+    Bounded by a timeout so a hung gog can never wedge the caller. `doing` completes
+    "gog timed out ..."; `unexplained` is the message when gog failed without one.
+    """
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except FileNotFoundError:
+        raise RuntimeError("gog command not found on PATH")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"gog timed out {doing}")
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or unexplained)
+    return result.stdout
+
+
 def fetch_busy(
     account: str, calendars: list[str], start: datetime, end: datetime
 ) -> list[tuple[datetime, datetime]]:
@@ -632,17 +650,9 @@ def fetch_busy(
         cmd += ["--cal", cal]
     cmd += ["--from", start.isoformat(), "--to", end.isoformat(), "-j", "--no-input"]
 
+    stdout = _run_gog(cmd, "fetching free/busy", "gog freebusy failed")
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    except FileNotFoundError:
-        raise RuntimeError("gog command not found on PATH")
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("gog timed out fetching free/busy")
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "gog freebusy failed")
-
-    try:
-        data = json.loads(result.stdout)
+        data = json.loads(stdout)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"could not parse gog freebusy output: {exc}") from exc
 
@@ -929,11 +939,89 @@ def create_calendar_event(
         event_color=event_color,
     )
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    except FileNotFoundError:
-        return False, "gog command not found on PATH"
-    except subprocess.TimeoutExpired:
-        return False, "gog timed out creating the event"
-    if result.returncode != 0:
-        return False, (result.stderr.strip() or result.stdout.strip() or "unknown error")
-    return True, result.stdout.strip()
+        return True, _run_gog(cmd, "creating the event", "unknown error").strip()
+    except RuntimeError as exc:
+        return False, str(exc)
+
+
+@dataclass(frozen=True)
+class GogEvents:
+    """The calendar the Todone Schedule button writes to (schedule.Calendar), through gog.
+
+    Always the primary calendar. Every method raises RuntimeError on failure.
+    """
+
+    account: str
+
+    def list(self, private_prop: str, start: datetime, end: datetime) -> list[dict]:
+        """Events overlapping [start, end) with the private property `key=value`, as Google's JSON.
+
+        The caller must still check each event: this trusts gog and Google to apply the filter.
+        """
+        # Without --all-pages gog stops at one page, and its default page is 10.
+        stdout = _run_gog(
+            ["gog", "calendar", "events", GOG_CALENDAR, "-a", self.account,
+             "--from", start.isoformat(), "--to", end.isoformat(),
+             "--private-prop-filter", private_prop, "--all-pages", "-j", "--no-input"],
+            "listing events", "gog calendar events failed",
+        )
+        return _parse_events(stdout)
+
+    def create(self, summary: str, start: datetime, end: datetime, description: str,
+               private_props: dict[str, str]) -> str | None:
+        """Create a free event with no guests or notifications; its id if gog reported one."""
+        cmd = calendar_event_command(summary, start, end, description=description, account=self.account)
+        for key, value in private_props.items():
+            cmd += ["--private-prop", f"{key}={value}"]
+        cmd += ["--send-updates", "none", "-j"]
+        return _created_event_id(_run_gog(cmd, "creating the event", "gog calendar create failed"))
+
+    def delete(self, event_id: str) -> None:
+        """Delete one event; one already gone counts as deleted."""
+        try:
+            _run_gog(
+                ["gog", "calendar", "delete", GOG_CALENDAR, event_id, "-a", self.account,
+                 "--send-updates", "none", "--force", "--no-input"],
+                "deleting the event", "gog calendar delete failed",
+            )
+        except RuntimeError as exc:
+            if not _already_gone(str(exc)):
+                raise
+
+
+def _parse_events(stdout: str) -> list[dict]:
+    """The events in `gog calendar events -j` output: {"events": [...], "nextPageToken": ...}."""
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"could not parse gog calendar events output: {exc}") from exc
+    # "events" is null when Go had nothing to list. Anything else unexpected must
+    # fail: read as "no events", it would schedule every task a second time.
+    if not isinstance(data, dict) or "events" not in data:
+        raise RuntimeError("unexpected gog calendar events output: no events list")
+    return [e for e in data["events"] or [] if isinstance(e, dict)]
+
+
+def _created_event_id(stdout: str) -> str | None:
+    """The new event's id from `gog calendar create -j`, at the top level or under "event".
+
+    Where a real create puts it is unconfirmed. gog exited 0, so the event exists
+    either way: not finding an id is None, not a failure.
+    """
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    event = data.get("event")
+    return data.get("id") or (event.get("id") if isinstance(event, dict) else None)
+
+
+_GONE_RE = re.compile(r"\b(404|410)\b|\bnot ?found\b|\bdeleted\b", re.IGNORECASE)
+
+
+def _already_gone(message: str) -> bool:
+    """Whether a failed delete means the event no longer exists. The wording gog
+    uses is unconfirmed. A recognized failure (gog itself "not found", auth) never counts."""
+    return gog_error_kind(message) is None and bool(_GONE_RE.search(message))

@@ -229,6 +229,7 @@ Writing back an interval rule would shift every later occurrence. [docs/recurrin
 - **Capacity**: busy time on the calendars in `calendars` comes out of your working hours.
 - **All-day events**: usually marked free, so they don't block time. List vacation days in `days_off`.
 - **Sessions from `start` and `log`**: written as free events, so they record the time you spent without blocking future capacity.
+- **Todone's Schedule button**: also free events, removed again the same day (see [Scheduling today](#scheduling-today)).
 
 ## Other commands
 
@@ -242,6 +243,7 @@ Writing back an interval rule would shift every later occurrence. [docs/recurrin
 | `todoist comment TASK_ID "text" [--json]` | Add a Markdown comment to a task |
 | `todoist comment-delete COMMENT_ID` | Permanently delete one comment |
 | `todoist close TASK_ID` | Complete a task |
+| `todoist schedule-cleanup [--config PATH]` | Remove the events Todone's Schedule button made that are over or whose task is done (see [Scheduling today](#scheduling-today)) |
 
 On `search` and `filter`, `--json` prints the raw task objects, for scripting. On `create` and `comment` it prints one object with `id`, `project_id` and `description`: the new task's, or the new comment's `id` with its task's `project_id` and `description`.
 
@@ -261,7 +263,20 @@ open todone/Todone.app                      # your tasks, using the CLI's config
 
 Press `?` for a list of all keyboard shortcuts. Reorder the cards in a list with ⌥↑/⌥↓ on the selected card, or by dragging one onto another card in the same list. The order isn't saved: it resets when you relaunch the app, and nothing is written to Todoist.
 
-See [todone/SPEC.md](todone/SPEC.md) for what it does and how it's built.
+### Scheduling today
+
+**Schedule** in Todone's header puts today's tasks, overdue ones included, on your primary Google Calendar as temporary events marked free. It never changes anything in Todoist.
+
+- A task due today at a set time goes at that time, even over a meeting. It's skipped once that time has passed.
+- Every other task gets one unbroken block in what's left of today's working hours, highest priority first, around your busy time and the events already scheduled.
+- Todone says how many events it created and lists each task it couldn't place, with the reason. Weekends and `days_off` have no working hours, so only tasks with a set time are placed then.
+- Pressing it again adds only what's missing: new tasks, and unfinished ones whose event is over.
+
+An event is removed when its end time passes, or when its task is completed, deleted or given another due date. That happens as soon as you complete the task in Todone. Otherwise cleanup does it: after Todone starts, every 15 minutes, on the refresh button, and before each scheduling run. Nothing is removed while Todone isn't running unless you run `todoist schedule-cleanup`; events up to 30 days old are picked up next time.
+
+Each event carries a private marker, and only events with that marker are ever deleted. If a task can't be looked up, its event stays until its end time. Google may show your calendar's default reminders for these events, because `gog` can't turn them off.
+
+See [todone/SPEC.md](todone/SPEC.md) for what the app does and how it's built.
 
 ## Google re-authorization
 

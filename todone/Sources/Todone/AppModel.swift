@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
         // Capacity counts down through the day and the calendar can change, so
         // reload every 15 minutes (the helper refetches the calendar when stale).
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in await self?.refreshAndCleanUp() }
         }
     }
 
@@ -86,6 +86,7 @@ final class AppModel: ObservableObject {
         if let helper, let loaded = try? await helper.call("colors", as: [EventColor].self) {
             colors = loaded
         }
+        await cleanUpSchedule()
     }
 
     // MARK: - Calls
@@ -105,6 +106,10 @@ final class AppModel: ObservableObject {
         snapshot = snap
         errorMessage = nil
         notice = snap.result.map(Self.describe) ?? notice
+        if let schedule = snap.schedule {
+            notice = schedule.notice
+            errorMessage = schedule.error
+        }
         if snap.calendarReauth == "running" { pollWhileReauthorizing() }
     }
 
@@ -131,6 +136,21 @@ final class AppModel: ObservableObject {
     func refresh(forceCalendar: Bool = false) async {
         await run("refresh", ["force_calendar": forceCalendar])
     }
+
+    /// The refresh button and the 15-minute timer: reload, then clear out scheduled
+    /// events that are over or done. The tasks show without waiting for the calendar.
+    func refreshAndCleanUp(forceCalendar: Bool = false) async {
+        await refresh(forceCalendar: forceCalendar)
+        await cleanUpSchedule()
+    }
+
+    /// Best effort: the helper logs a failure and the next run tries again.
+    private func cleanUpSchedule() async {
+        _ = try? await call("cleanup_schedule", [:], as: CleanupResult.self)
+    }
+
+    /// Put today's tasks on the calendar as free events. Today only.
+    func scheduleToday() async { await run("schedule_today") }
 
     /// While planning, a drag only edits the proposal, so the card moves at once
     /// and the helper's snapshot replaces it (or, on failure, the card goes back).

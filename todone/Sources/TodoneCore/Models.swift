@@ -24,6 +24,43 @@ public struct Snapshot: Decodable, Sendable, Equatable {
     /// While planning: tasks the plan moves out of view (after their deadline or
     /// due date, or with no slot). Optional so an older helper's snapshot still decodes.
     public var moved: [MovedTask]?
+    /// What the Schedule button did; only on `schedule_today`'s answer.
+    public var schedule: ScheduleResult?
+}
+
+/// What `schedule_today` put on the calendar.
+public struct ScheduleResult: Decodable, Sendable, Equatable {
+    public var created: Int
+    public var unplaced: [UnplacedTask]
+    public var error: String?
+
+    /// "Scheduled 2 tasks on today's calendar. Not placed: Report (no free 2h block left today)."
+    /// Nil when there is only an error to show.
+    public var notice: String? {
+        if error != nil && created == 0 && unplaced.isEmpty { return nil }
+        var text = switch created {
+        case 0: "No new tasks scheduled."
+        case 1: "Scheduled 1 task on today's calendar."
+        default: "Scheduled \(created) tasks on today's calendar."
+        }
+        if !unplaced.isEmpty {
+            text += " Not placed: " + unplaced.map { "\($0.title) (\($0.reason))" }.joined(separator: "; ") + "."
+        }
+        return text
+    }
+}
+
+/// One of today's tasks that got no calendar event, and why.
+public struct UnplacedTask: Decodable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    public var reason: String
+}
+
+/// What `cleanup_schedule` removed from the calendar.
+public struct CleanupResult: Decodable, Sendable, Equatable {
+    public var deleted: Int
+    public var error: String?
 }
 
 /// A task the plan couldn't keep within its own date (planner.MovedTask).

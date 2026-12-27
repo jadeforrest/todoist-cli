@@ -26,6 +26,7 @@ METHODS = {
     "refresh", "snapshot", "set_capacity", "move", "propose_plan", "cancel_plan", "confirm_plan",
     "complete", "toggle_fixed", "start", "start_log", "stop", "discard_timer", "details", "update_details",
     "add_comment", "edit_comment", "colors", "quick_update", "add_task",
+    "schedule_today", "cleanup_schedule",
 }
 
 
@@ -77,6 +78,7 @@ def real_services(config_path: Path) -> Services:
         fetch_busy=fetch_busy,
         write_event=write_event,
         now=lambda: datetime.now().astimezone(),
+        events=tracker.GogEvents(account),
         calendar_help=lambda message: tracker.gog_error_help(message, account),
         reauth=lambda: tracker.run_reauth_detached(account),
     )
@@ -93,6 +95,7 @@ def fake_services(config_path: Path) -> Services:
         fetch_busy=todone_fake.fake_busy(config.timezone),
         write_event=todone_fake.fake_write_event,
         now=lambda: datetime.now().astimezone(),
+        events=todone_fake.FakeCalendar(),
         write_plan_log=lambda *a, **k: print("[fake] plan log not written", file=sys.stderr),
     )
 

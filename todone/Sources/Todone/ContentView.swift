@@ -175,19 +175,35 @@ struct HeaderBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 14) {
+        // Where the titles don't fit, buttons drop to icons (their tooltips stay) rather than
+        // cutting the titles off: Add and Log first, at the default width, then the rest.
+        ViewThatFits(in: .horizontal) {
+            row(addAndLogTitles: true, otherTitles: true)
+            row(addAndLogTitles: false, otherTitles: true)
+            row(addAndLogTitles: false, otherTitles: false)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func row(addAndLogTitles: Bool, otherTitles: Bool) -> some View {
+        HStack(spacing: 10) {
             if let today = model.snapshot?.todayColumn {
                 Stat(label: "left today", value: Format.minutes(today.capacityMinutes))
                 Stat(label: "scheduled", value: Format.minutes(today.plannedMinutes),
                      warn: (today.capacityMinutes ?? .max) < today.plannedMinutes)
             }
             Spacer()
-            NewTaskButton()
-            LogButton()
+            Group {
+                NewTaskButton()
+                LogButton()
+            }
+            .buttonTitles(addAndLogTitles)
+            ScheduleButton()
             if model.fakeMode { Text("SAMPLE DATA").appFont(.caption, weight: .bold).foregroundStyle(.orange) }
             if model.busy { ProgressView().controlSize(.small) }
             PlanControls()
-            Button { Task { await model.refresh(forceCalendar: true) } } label: {
+            Button { Task { await model.refreshAndCleanUp(forceCalendar: true) } } label: {
                 Image(systemName: "arrow.clockwise")
             }
             .help("Refresh tasks and calendar (⌘R)")
@@ -197,8 +213,26 @@ struct HeaderBar: View {
             .toggleStyle(.button)
             .help("Show or hide the planner (⌘P)")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .buttonTitles(otherTitles)
+    }
+}
+
+private extension View {
+    /// Labels with their titles, or as icons alone.
+    @ViewBuilder func buttonTitles(_ shown: Bool) -> some View {
+        if shown { labelStyle(.titleAndIcon) } else { labelStyle(.iconOnly) }
+    }
+}
+
+/// Puts today's tasks on the calendar. Off while planning (the board then shows
+/// proposed days, not Todoist's) and while a call runs, so a double click can't queue two.
+struct ScheduleButton: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Button { Task { await model.scheduleToday() } } label: { Label("Schedule", systemImage: "calendar.badge.plus") }
+            .disabled(model.busy || model.snapshot == nil || model.snapshot?.planning == true)
+            .help("Put today's tasks on Google Calendar as free time")
     }
 }
 

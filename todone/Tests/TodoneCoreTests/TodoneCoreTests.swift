@@ -165,6 +165,11 @@ final class HelperProcessTests: XCTestCase {
         XCTAssertTrue(stopped.timers.isEmpty)
         let details = try await helper.call("details", ["task_id": "t3"], as: Details.self)
         XCTAssertEqual(details.comments.last?.attachment?.fileName, "outline.md")
+        XCTAssertNil(snap.schedule)
+        let scheduled = try await helper.call("schedule_today", as: Snapshot.self)
+        XCTAssertNil(try XCTUnwrap(scheduled.schedule).error)
+        let cleanup = try await helper.call("cleanup_schedule", as: CleanupResult.self)
+        XCTAssertNil(cleanup.error)
     }
 
     func testCallAfterExitFails() async throws {
@@ -222,6 +227,37 @@ final class DetailChangesTests: XCTestCase {
         form.projectId = nil
         form.sectionId = nil
         XCTAssertTrue(form.diff(from: task)["project_id"] is NSNull)
+    }
+}
+
+final class ScheduleResultTests: XCTestCase {
+    private func decode(_ json: String) throws -> ScheduleResult {
+        try Decoding.decode(ScheduleResult.self, from: Data(json.utf8))
+    }
+
+    func testCountsAndNamesWhatWasNotPlaced() throws {
+        let result = try decode("""
+            {"created": 2, "error": null, "unplaced": [
+              {"id": "1", "title": "Report", "reason": "no free 2h block left today"},
+              {"id": "2", "title": "Call", "reason": "its time has passed"}]}
+            """)
+        XCTAssertEqual(result.notice, "Scheduled 2 tasks on today's calendar. Not placed: "
+            + "Report (no free 2h block left today); Call (its time has passed).")
+    }
+
+    func testOneAndNone() {
+        XCTAssertEqual(ScheduleResult(created: 1, unplaced: [], error: nil).notice,
+                       "Scheduled 1 task on today's calendar.")
+        XCTAssertEqual(ScheduleResult(created: 0, unplaced: [], error: nil).notice, "No new tasks scheduled.")
+    }
+
+    func testOnlyAnErrorHasNoNotice() {
+        XCTAssertNil(ScheduleResult(created: 0, unplaced: [], error: "boom").notice)
+        XCTAssertEqual(ScheduleResult(created: 1, unplaced: [], error: "boom").notice,
+                       "Scheduled 1 task on today's calendar.")
+        let task = UnplacedTask(id: "1", title: "A", reason: "r")
+        XCTAssertEqual(ScheduleResult(created: 0, unplaced: [task], error: "boom").notice,
+                       "No new tasks scheduled. Not placed: A (r).")
     }
 }
 

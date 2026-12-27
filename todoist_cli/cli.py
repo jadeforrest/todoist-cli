@@ -38,6 +38,7 @@ is when it has to be done by. A committed or externally-imposed date belongs in
     todoist close TASK_ID
 
     todoist plan                    # schedule the week around your calendar
+    todoist schedule-cleanup        # remove Todone's scheduled events that are over or done
 
 Reads TODOIST_API_TOKEN (and GOG_ACCOUNT) from the environment or from
 ~/.config/todoist-cli/.env. See README.md for setup and the Todoist conventions
@@ -68,7 +69,7 @@ from todoist_cli import paths
 # Real environment variables win over the file (load_dotenv doesn't override).
 load_dotenv(paths.config_dir() / ".env")
 
-from todoist_cli import due_edit, overflow, planner, tracker
+from todoist_cli import due_edit, overflow, planner, schedule, tracker
 from todoist_cli.client import TodoistClient, TodoistAPIError, is_text_attachment
 
 
@@ -1117,6 +1118,30 @@ def cmd_close(args: argparse.Namespace) -> None:
     print(f"Closed task: {args.task_id}")
 
 
+def cmd_schedule_cleanup(args: argparse.Namespace) -> None:
+    """Delete the Schedule button's events that are over or whose task is done or re-dated."""
+    config = _load_plan_config(args)
+    account = _resolve_account(config.account)
+    client = _get_client()
+    try:
+        with tracker.spinner("Checking scheduled events"):
+            result = schedule.clean_up(
+                tracker.GogEvents(account), client.get_task, datetime.now(config.timezone), config.timezone
+            )
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        help_text = tracker.gog_error_help(str(exc), account)
+        if help_text:
+            print(f"\n{help_text}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"Removed {result.deleted} scheduled event(s); {len(result.kept)} kept.")
+    for error in result.errors:
+        print(f"  WARNING: {error}", file=sys.stderr)
+    if result.errors:
+        sys.exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="todoist",
@@ -1259,6 +1284,15 @@ def main() -> None:
         help="Auto-approve the computed plan without prompting (required when not run in a terminal)",
     )
 
+    # --- schedule-cleanup ---
+    p_cleanup = subparsers.add_parser(
+        "schedule-cleanup",
+        help="Remove Todone's scheduled calendar events that are over or whose task is done or re-dated",
+    )
+    p_cleanup.add_argument(
+        "--config", help=f"Path to plan.toml (default: {_PLAN_CONFIG_FILE})"
+    )
+
     # --- start ---
     p_start = subparsers.add_parser(
         "start", help="Track time on a task and log it to Google Calendar"
@@ -1293,6 +1327,7 @@ def main() -> None:
         "comment-delete": cmd_comment_delete,
         "close": cmd_close,
         "plan": cmd_plan,
+        "schedule-cleanup": cmd_schedule_cleanup,
         "start": cmd_start,
         "log": cmd_log,
     }

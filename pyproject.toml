@@ -37,8 +37,9 @@ script-files = ["bin/gog-reauth"]
 # rendering, picker index arithmetic, gog error classification), todone_core.py
 # (Todone's column placement, spreading, plan/confirm against the in-memory
 # fake), paths.py (config/state dir resolution), due_edit.py (reading a typed
-# date and keeping a recurring task's rule when it's applied) and overflow.py
-# (which project a new task goes in, the project-full match, the state file).
+# date and keeping a recurring task's rule when it's applied), overflow.py
+# (which project a new task goes in, the project-full match, the state file) and
+# schedule.py (placing today's tasks on the calendar, which events to delete).
 #
 # Excluded, and why:
 # - client.py: the Todoist HTTP client. Its tests drive a mocked requests
@@ -65,6 +66,7 @@ only_mutate = [
     "todoist_cli/paths.py",
     "todoist_cli/due_edit.py",
     "todoist_cli/overflow.py",
+    "todoist_cli/schedule.py",
 ]
 pytest_add_cli_args_test_selection = ["tests/"]
 # The Swift-mutator tests shell out to tools/ and test a tool, not this logic.
