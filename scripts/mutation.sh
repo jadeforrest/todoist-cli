@@ -38,7 +38,7 @@ env -u TODOIST_API_TOKEN -u GOG_ACCOUNT \
   HYPOTHESIS_PROFILE=mutation \
   TODOIST_CLI_CONFIG_DIR="$sandbox/home/.config/todoist-cli" \
   PATH="$sandbox/bin:$py:/usr/bin:/bin" \
-  "$py/mutmut" run "$@" || status=$?
+  "$py/mutmut" run --max-children "${KLOD_JOBS:-6}" "$@" || status=$?
 
 "$py/mutmut" results > reports/mutation-results.txt || true
 "$py/mutmut" export-cicd-stats >/dev/null 2>&1 && mv -f reports/mutants/mutmut-cicd-stats.json reports/mutation-stats.json 2>/dev/null || true
