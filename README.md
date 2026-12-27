@@ -177,11 +177,20 @@ So a P3 with a deadline ranks with a bare P1.
 
 ### Which tasks get planned
 
-A task is in the plan if it's open **and** either:
+A task is in the plan if it's open **and** at least one of these is true:
 - it has a due date or a deadline, or
-- it's in your **Inbox**, dated or not. An undated task in the Inbox's overflow project counts too, once `todoist create --overflow` has recorded one (see [Overflow projects](#overflow-projects)).
+- it's in your **Inbox**, dated or not. An undated task in the Inbox's overflow project counts too, once `todoist create --overflow` has recorded one (see [Overflow projects](#overflow-projects)), or
+- it has no due date and carries the **`@setdate`** label, in any project.
 
-Todone follows the same rule. Undated tasks in other projects are ignored, so keep someday/maybe work out of the Inbox. A task whose dates are all more than `eligibility_days` (default 14) away is left out. Overdue work is always included.
+Todone follows the same rule. Other undated tasks outside the Inbox are ignored, so keep someday/maybe work out of the Inbox. A task whose dates are all more than `eligibility_days` (default 14) away is left out. Overdue work is always included.
+
+**`@setdate`** asks the plan to pick a task's first due date, so you don't have to invent one:
+- The task is ranked and fitted as if it were due on the last day of the horizon it can use (a weekday, unless it's `@personal`), or the last one on or before its deadline.
+- The date written is the one the plan chooses. That is earlier if that day is full, and past the horizon, with `atrisk`, if there's no room at all.
+- The same update removes the label. If the update fails, the label stays and the next plan tries again.
+- `plan` lists these tasks and their dates under "Initial due dates". In the `e` editor, `-` leaves the task undated and labelled.
+- In Todone, one in the Inbox appears in the proposed plan. One in another project isn't shown until you confirm, which dates it.
+- A task that already has a due date keeps both its date and the label under this rule, and [CRM tasks](#crm-tasks-crm-todos) are never dated or relabelled.
 
 ### Pinning: times of day and `@fixed`
 
@@ -223,6 +232,7 @@ Writing back an interval rule would shift every later occurrence. [docs/recurrin
 ### Labels `plan` writes
 
 - **`atrisk`**: added to tasks the current plan can't finish in time, and removed once they're back on track. Filter on it in Todoist (`@atrisk`) to see what needs a decision.
+- **`setdate`**: you add it to an undated task, and the plan removes it when it writes the task's first due date (see [Which tasks get planned](#which-tasks-get-planned)). The plan never adds it.
 
 ### Calendar
 
