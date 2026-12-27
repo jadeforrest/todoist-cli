@@ -1,12 +1,13 @@
 """@setdate: an undated task gets its first due date from the plan, which removes the label."""
 
-import json
 from datetime import date, timedelta
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from hypothesis import given, strategies as st
 
-from todoist_cli import planner
+from todoist_cli import cli, planner
+from todoist_cli.client import TodoistAPIError
 from tests.test_planner import make_config, make_task
 
 TODAY = date(2026, 12, 17)  # a Thursday
@@ -124,3 +125,99 @@ class TestMovedOutOfView:
     def test_a_deadline_is_still_reported(self):
         (moved,) = self._moved(setdate_task(deadline="2026-12-22"))
         assert (moved.original, moved.original_kind) == (TUE, "deadline")
+
+
+def apply(tasks, capacity=300, full=(), update_error=None):
+    """Plan `tasks` as both planners do and apply it; returns (client, result, final dates, counts)."""
+    buckets = planner.plan_buckets(TODAY, make_config())
+    items = build(tasks)
+    result = planner.pack(items, {d: 0 if d in full else capacity for d in buckets})
+    final = planner.park_unplaced_dates(planner.earliest_scheduled_dates(result, buckets), items, TODAY, buckets)
+    changes = cli._pending_label_changes(
+        items, {i.id for i in result.at_risk}, {t["id"]: t["labels"] for t in tasks}, final
+    )
+    client = MagicMock()
+    client.update_task.side_effect = update_error
+    return client, result, final, cli._apply_plan(client, items, final, changes)
+
+
+class TestApply:
+    def test_provisional_date_is_written_and_only_that_label_removed(self):
+        client, _, final, counts = apply([setdate_task(labels=["work", "SetDate", "x"], priority=3)])
+        assert final == {"s1": THU}
+        # The whole call: priority and the other fields aren't sent, so Todoist keeps them.
+        assert client.mock_calls == [call.update_task("s1", due_date="2026-12-24", labels=["work", "x"])]
+        assert counts == (1, 0, 1, 0, 1)
+
+    def test_only_label_leaves_an_empty_list(self):
+        client, *_ = apply([setdate_task()])
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-24", labels=[])
+
+    def test_full_last_day_gets_the_earlier_date_the_plan_chose(self):
+        client, *_ = apply([setdate_task()], full=[THU])
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-23", labels=[])
+
+    def test_split_task_gets_its_first_day(self):
+        client, *_ = apply([setdate_task(content="Big 8h")])
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-23", labels=[])
+
+    def test_no_room_goes_past_the_window_with_atrisk_in_one_update(self):
+        client, result, *_ = apply([setdate_task(labels=["setdate", "x"])], capacity=0)
+        assert [i.id for i in result.at_risk] == ["s1"]
+        assert client.mock_calls == [call.update_task("s1", due_date="2026-12-25", labels=["x", "atrisk"])]
+
+    def test_no_room_with_a_deadline_stays_on_time(self):
+        client, *_ = apply([setdate_task(deadline="2026-12-22")], capacity=0)
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-22", labels=["atrisk"])
+
+    def test_stale_atrisk_goes_in_the_same_update(self):
+        client, *_ = apply([setdate_task(labels=["atrisk", "setdate", "x"])])
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-24", labels=["x"])
+
+    def test_undated_fixed_task_is_written(self):
+        client, *_ = apply([setdate_task(labels=["fixed", "setdate"])])
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-24", labels=["fixed"])
+
+    @pytest.mark.parametrize("capacity", [300, 0])  # 0: an atrisk change is pending too
+    def test_failed_update_is_reported_and_not_followed_by_a_label_write(self, capacity, capsys):
+        client, _, _, counts = apply([setdate_task()], capacity=capacity, update_error=TodoistAPIError("boom"))
+        assert client.update_task.call_count == 1
+        assert counts == (0, 0, 0, 1, 1)
+        assert "could not update s1: boom" in capsys.readouterr().err
+
+    def test_dated_and_crm_tasks_keep_their_labels_and_dates(self):
+        client, *_ = apply([
+            setdate_task("dated", due_date="2026-12-18"),
+            setdate_task("crm", labels=["setdate", "crm-todos"], project_id="inbox"),
+        ])
+        client.update_task.assert_not_called()
+
+    def test_dated_task_label_survives_an_atrisk_change(self):
+        client, *_ = apply([setdate_task(due_date="2026-12-24")], capacity=0)
+        assert client.mock_calls == [
+            call.update_task("s1", due_date="2026-12-25"),
+            call.update_task("s1", labels=["setdate", "atrisk"]),
+        ]
+
+    def test_task_without_a_final_date_gets_no_write(self):
+        items = build([setdate_task()])
+        changes = cli._pending_label_changes(items, {"s1"}, {"s1": ["setdate"]}, {})
+        assert changes == []
+        client = MagicMock()
+        assert cli._apply_plan(client, items, {}, changes) == (0, 1, 0, 0, 0)
+        client.update_task.assert_not_called()
+
+    def test_missing_label_entry_leaves_the_labels_alone(self):
+        client = MagicMock()
+        counts = cli._apply_plan(client, build([setdate_task()]), {"s1": THU}, [])
+        client.update_task.assert_called_once_with("s1", due_date="2026-12-24", labels=None)
+        assert counts == (1, 0, 0, 0, 1)
+
+    def test_plan_log_has_no_old_due_date(self, tmp_path):
+        items = build([setdate_task(content="Call Pat")])
+        changes = cli._pending_label_changes(items, set(), {"s1": ["setdate", "x"]}, {"s1": THU})
+        with patch("todoist_cli.cli._PLAN_LOG_DIR", tmp_path):
+            path = cli._write_plan_log({"s1": THU}, {"s1": items[0]}, changes, {"s1": ["setdate", "x"]})
+        lines = path.read_text().splitlines()
+        assert "s1\t2026-12-24\t-\tCall Pat" in lines
+        assert 'LABELS\ts1\t["setdate", "x"]\t["x"]\tCall Pat' in lines

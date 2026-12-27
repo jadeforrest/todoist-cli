@@ -458,7 +458,7 @@ class Todone:
         by_id = {i.id: i for i in items}
         final = {k: v for k, v in draft.final_dates.items() if k in by_id}
         labels = {t["id"]: list(t.get("labels") or []) for t in self.tasks}
-        changes = cli._pending_label_changes(items, draft.at_risk_ids, labels)
+        changes = cli._pending_label_changes(items, draft.at_risk_ids, labels, final)
         self.services.write_plan_log(final, by_id, changes, labels)
         updated, skipped, labels_changed, failed, _ = self.services.apply_plan(client, items, final, changes)
         self.draft = None
