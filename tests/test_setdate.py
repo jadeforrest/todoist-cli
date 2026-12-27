@@ -1,0 +1,126 @@
+"""@setdate: an undated task gets its first due date from the plan, which removes the label."""
+
+import json
+from datetime import date, timedelta
+
+import pytest
+from hypothesis import given, strategies as st
+
+from todoist_cli import planner
+from tests.test_planner import make_config, make_task
+
+TODAY = date(2026, 12, 17)  # a Thursday
+FRI, SAT = date(2026, 12, 18), date(2026, 12, 19)
+MON, TUE, WED, THU = (date(2026, 12, d) for d in (21, 22, 23, 24))
+
+
+def setdate_task(id="s1", labels=("setdate",), project_id="work", **kw):
+    return make_task(id=id, project_id=project_id, **kw) | {"labels": list(labels)}
+
+
+def build(tasks, horizon=7, opt_in=True, **config):
+    cfg = make_config(horizon_days=horizon, **config)
+    buckets = planner.plan_buckets(TODAY, cfg) if opt_in else ()
+    return planner.build_items(tasks, "inbox", TODAY, cfg, setdate_buckets=buckets)
+
+
+class TestRule:
+    def test_undated_task_outside_the_inbox_is_due_on_the_last_day(self):
+        (it,) = build([setdate_task()])
+        assert (it.due_date, it.setdate, it.todoist_due) == (THU, True, None)
+        assert it.date_writable
+
+    def test_it_ranks_as_a_dated_task(self):
+        (it,) = build([setdate_task(priority=2)])
+        assert (it.priority, it.effective_priority) == (3, 2)
+
+    def test_without_opting_in_nothing_changes(self):
+        assert build([setdate_task()], opt_in=False) == []
+        (it,) = build([setdate_task(project_id="inbox")], opt_in=False)
+        assert (it.due_date, it.setdate) == (None, False)
+
+    @pytest.mark.parametrize("label", ["SetDate", "SETDATE"])
+    def test_label_case_is_ignored(self, label):
+        (it,) = build([setdate_task(labels=[label])])
+        assert it.setdate and it.due_date == THU
+
+    @pytest.mark.parametrize("labels", [[], ["setdates"], ["date"]])
+    def test_other_labels_do_not_qualify(self, labels):
+        assert build([setdate_task(labels=labels)]) == []
+
+    @pytest.mark.parametrize("labels, expected", [(["setdate"], FRI), (["setdate", "personal"], SAT)])
+    def test_window_ending_on_a_weekend(self, labels, expected):
+        (it,) = build([setdate_task(labels=labels)], horizon=2)
+        assert it.due_date == expected
+
+    @pytest.mark.parametrize("deadline, expected", [
+        ("2026-12-22", TUE),
+        ("2026-12-20", FRI),  # a Sunday: the last working day before it
+        ("2026-12-24", THU),
+        ("2027-03-01", THU),  # past the window and the eligibility limit
+        ("2026-12-01", TODAY),  # missed: the soonest it can still be done
+    ])
+    def test_deadline_caps_the_date(self, deadline, expected):
+        (it,) = build([setdate_task(deadline=deadline)])
+        assert (it.due_date, it.setdate) == (expected, True)
+
+    def test_dated_task_is_untouched(self):
+        dated = setdate_task(due_date="2026-12-18")
+        assert build([dated]) == build([dated], opt_in=False)
+        (it,) = build([dated])
+        assert (it.due_date, it.todoist_due, it.setdate) == (FRI, FRI, False)
+
+    def test_far_dated_task_stays_out(self):
+        assert build([setdate_task(due_date="2027-03-01")]) == []
+
+    def test_crm_task_does_not_qualify(self):
+        assert build([setdate_task(labels=["setdate", "crm-todos"])]) == []
+
+    def test_undated_fixed_task_is_not_pinned(self):
+        (it,) = build([setdate_task(labels=["fixed", "setdate"])])
+        assert it.setdate and not it.pinned and it.date_writable
+
+    def test_no_usable_day_leaves_the_task_alone(self):
+        cfg = make_config()
+        task = setdate_task(project_id="inbox")
+        (it,) = planner.build_items([task], "inbox", TODAY, cfg, setdate_buckets=[SAT])
+        assert (it.due_date, it.setdate) == (None, False)
+
+    def test_window_longer_than_the_eligibility_limit(self):
+        (it,) = build([setdate_task()], horizon=7, eligibility_days=3)
+        assert it.due_date == THU
+
+    @given(st.lists(st.tuples(
+        st.sets(st.sampled_from(["setdate", "SetDate", "fixed", "personal", "crm-todos", "x"])),
+        st.none() | st.integers(-10, 30), st.none() | st.integers(-10, 30), st.sampled_from(["inbox", "work"]),
+    ), max_size=6))
+    def test_only_undated_labelled_tasks_change(self, specs):
+        def day(n):
+            return None if n is None else (TODAY + timedelta(days=n)).isoformat()
+
+        tasks = [setdate_task(id=str(i), labels=labels, due_date=day(due), deadline=day(deadline), project_id=project)
+                 for i, (labels, due, deadline, project) in enumerate(specs)]
+        marked = {str(i) for i, (labels, due, _dl, _p) in enumerate(specs)
+                  if labels & {"setdate", "SetDate"} and due is None and "crm-todos" not in labels}
+        items = build(tasks)
+        assert {i.id for i in items if i.setdate} == marked
+        assert [i for i in items if not i.setdate] == [i for i in build(tasks, opt_in=False) if i.id not in marked]
+        for it in items:
+            if it.setdate:
+                assert TODAY <= it.due_date <= THU
+                assert it.personal or not planner.is_weekend(it.due_date)
+                assert it.deadline is None or it.deadline < TODAY or it.due_date <= it.deadline
+
+
+class TestMovedOutOfView:
+    def _moved(self, task):
+        items = build([task])
+        buckets = planner.plan_buckets(TODAY, make_config())
+        return planner.moved_out_of_view(items, planner.pack(items, {d: 0 for d in buckets}), buckets)
+
+    def test_a_provisional_date_is_not_reported_as_missed(self):
+        assert self._moved(setdate_task()) == []
+
+    def test_a_deadline_is_still_reported(self):
+        (moved,) = self._moved(setdate_task(deadline="2026-12-22"))
+        assert (moved.original, moved.original_kind) == (TUE, "deadline")

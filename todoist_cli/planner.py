@@ -12,7 +12,7 @@ import os
 import re
 import tomllib
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -203,6 +203,7 @@ def parse_size(task: dict, default_minutes: int) -> int:
 
 FIXED_LABEL = "fixed"
 PERSONAL_LABEL = "personal"
+SETDATE_LABEL = "setdate"
 CRM_DEFAULT_LABEL = "crm-todos"
 
 
@@ -274,6 +275,14 @@ class Item:
     # Owned by `crm todo-sync` (see is_crm_owned): always pinned, and its date and
     # labels are never written by any planner, by hand included.
     crm: bool = False
+    # @setdate on an undated task: `due_date` is provisional (see
+    # with_initial_date), and the date the plan writes replaces the label.
+    setdate: bool = False
+
+    @property
+    def todoist_due(self) -> date | None:
+        """The due date the task has in Todoist: None while `due_date` is provisional."""
+        return None if self.setdate else self.due_date
 
     @property
     def soft_recurring(self) -> bool:
@@ -386,9 +395,45 @@ def _pinning(t: dict) -> tuple[bool, str | None]:
     return pinned, recurrence
 
 
+def _build_item(t: dict, is_container: bool, default_minutes: int) -> Item:
+    due = t.get("due")
+    pinned, recurrence = _pinning(t)
+    return Item(
+        id=t["id"],
+        content=t.get("content", ""),
+        priority=5 - t.get("priority", 1),
+        due_date=_task_date(due),
+        deadline=_task_date(t.get("deadline")),
+        minutes=_item_minutes(t, is_container, default_minutes),
+        pinned=pinned,
+        recurrence=recurrence,
+        personal=_has_label(t, PERSONAL_LABEL),
+        timed=bool(due.get("datetime")) if due else False,
+        crm=is_crm_owned(t),
+    )
+
+
+def with_initial_date(t: dict, item: Item, buckets: list[date]) -> Item | None:
+    """`item` with a provisional due date if its task asks for one with @setdate, else None.
+
+    The provisional date is the last planned day the task may use, or the last
+    one on or before its deadline. It only decides how the task ranks and where
+    it fits: the date written is whatever the plan chooses. A task with a due
+    date, or one `crm todo-sync` owns, doesn't qualify. Nor does any task when
+    none of `buckets` is a day it can use.
+    """
+    if t.get("due") or item.crm or not _has_label(t, SETDATE_LABEL):
+        return None
+    days = item_buckets(item, buckets)
+    if not days:
+        return None
+    initial = days[-1] if item.deadline is None else _deadline_parking_day(item.deadline, days)
+    return replace(item, due_date=initial, setdate=True)
+
+
 def build_items(
     tasks: list[dict], inbox_project_id: str | None, today: date, config: PlanConfig,
-    extra_inbox_ids: Collection[str] = (),
+    extra_inbox_ids: Collection[str] = (), setdate_buckets: Collection[date] = (),
 ) -> list[Item]:
     """Filter the open-task list down to the eligible, schedulable pool.
 
@@ -400,36 +445,22 @@ def build_items(
     displayed/repinned) but sized at 0 minutes, since its children carry the
     actual work — unless it carries an explicit estimate (native duration or a
     title hint), which is honored as-is.
+
+    A caller that will write the plan passes its planned days as
+    `setdate_buckets`; undated @setdate tasks in any project are then eligible
+    too, with a provisional due date (see with_initial_date).
     """
     container_ids = {t["parent_id"] for t in tasks if t.get("parent_id")}
     horizon_end = today + timedelta(days=config.eligibility_days)
 
     items: list[Item] = []
     for t in tasks:
-        due = t.get("due")
-        due_date = _task_date(due)
-        deadline = _task_date(t.get("deadline"))
-        if not _in_window(t, due_date, deadline, inbox_project_id, horizon_end, extra_inbox_ids):
-            continue
-
-        minutes = _item_minutes(t, t["id"] in container_ids, config.default_task_minutes)
-        pinned, recurrence = _pinning(t)
-
-        items.append(
-            Item(
-                id=t["id"],
-                content=t.get("content", ""),
-                priority=5 - t.get("priority", 1),
-                due_date=due_date,
-                deadline=deadline,
-                minutes=minutes,
-                pinned=pinned,
-                recurrence=recurrence,
-                personal=_has_label(t, PERSONAL_LABEL),
-                timed=bool(due.get("datetime")) if due else False,
-                crm=is_crm_owned(t),
-            )
-        )
+        item = _build_item(t, t["id"] in container_ids, config.default_task_minutes)
+        marked = with_initial_date(t, item, list(setdate_buckets))
+        if marked is not None:
+            items.append(marked)
+        elif _in_window(t, item.due_date, item.deadline, inbox_project_id, horizon_end, extra_inbox_ids):
+            items.append(item)
     return items
 
 
@@ -866,7 +897,8 @@ def moved_out_of_view(items: list[Item], result: PlanResult, buckets: list[date]
     A task is moved when it carries a deadline or due date and either finishes
     after it, or got no slot while that date is inside the horizon (or already
     past). Undated tasks, pinned tasks (never moved) and work dated beyond the
-    horizon with no slot (this plan never reached it) are not reported.
+    horizon with no slot (this plan never reached it) are not reported. Nor is
+    a @setdate task's provisional date, which nobody meant the task for.
     """
     if not buckets:
         return []
@@ -879,7 +911,7 @@ def moved_out_of_view(items: list[Item], result: PlanResult, buckets: list[date]
             last[chunk.item.id] = day
     moved: list[MovedTask] = []
     for item in items:
-        original = item.deadline or item.due_date
+        original = item.deadline or item.todoist_due
         if original is None or item.pinned:
             continue
         kind = "deadline" if item.deadline is not None else "due"

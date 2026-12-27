@@ -713,7 +713,7 @@ label = "hand_movable: drop recurrence check (a drifting @fixed series could be 
 [[mutant]]
 file = "todoist_cli/planner.py"
 old = "                timed=bool(due.get(\"datetime\")) if due else False,"
-new = "                timed=False,"
+new = "        timed=False,"
 label = "build_items: never timed (a drag would drop a task's time of day)"
 
 [[mutant]]
