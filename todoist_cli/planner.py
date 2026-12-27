@@ -1080,10 +1080,14 @@ def parse_capacity_edits(raw: str, capacity: dict[date, int]) -> dict[date, int]
 # ---------------------------------------------------------------------------
 
 
-def render_editor_text(result: PlanResult, buckets: list[date], capacity: dict[date, int]) -> str:
+def render_editor_text(
+    result: PlanResult, buckets: list[date], capacity: dict[date, int], final_dates: dict[str, date] | None = None
+) -> str:
     """Plain-text, tab-separated plan for $EDITOR. Only columns 1 (id) and 2
     (date) are parsed back; the rest is for the human. A multi-day task is
     listed once, on its earliest scheduled day, per spec.
+
+    `final_dates` are the dates as they stand, for @setdate tasks with no slot.
     """
     earliest = earliest_scheduled_dates(result, buckets)
     lines = [
@@ -1092,6 +1096,7 @@ def render_editor_text(result: PlanResult, buckets: list[date], capacity: dict[d
         "# A task left with no slot is re-dated either way: by its deadline if it has",
         "# one, otherwise past the horizon. A due date says when you plan to work on",
         "# something, so it is never left in the past or on a day with no room for it.",
+        "# The exception is a setdate task: with `-` it gets no date and keeps its label.",
         "",
     ]
 
@@ -1109,7 +1114,7 @@ def render_editor_text(result: PlanResult, buckets: list[date], capacity: dict[d
             )
         lines.append("")
 
-    lines.extend(_render_at_risk(result.at_risk, earliest))
+    lines.extend(_render_at_risk(result.at_risk, earliest, final_dates or {}))
 
     # Comments only, never editable rows: these dates are never written back
     # (a pinned task's never is, and a recurring one isn't moved off its own
@@ -1128,7 +1133,15 @@ def render_editor_text(result: PlanResult, buckets: list[date], capacity: dict[d
     return "\n".join(lines)
 
 
-def _render_at_risk(at_risk: list[Item], earliest: dict[str, date]) -> list[str]:
+def _slotless_date(item: Item, final_dates: dict[str, date]) -> str:
+    """The DATE column of a task with no slot. `-` leaves most tasks to parking,
+    but it means "no date" for a @setdate task, so that shows its parked date:
+    saving the text unedited must not decline it."""
+    parked = final_dates.get(item.id) if item.setdate else None
+    return parked.isoformat() if parked else "-"
+
+
+def _render_at_risk(at_risk: list[Item], earliest: dict[str, date], final_dates: dict[str, date]) -> list[str]:
     """Editor lines for the at-risk section, or none if nothing is at risk.
 
     Every at-risk item is listed, but only the ones that never got a slot get
@@ -1149,8 +1162,8 @@ def _render_at_risk(at_risk: list[Item], earliest: dict[str, date]) -> list[str]
         # like the deadline had been cleared.
         if item.deadline is not None:
             when = f"deadline {item.deadline.isoformat()}"
-        elif item.due_date is not None:
-            when = f"due {item.due_date.isoformat()}"
+        elif item.todoist_due is not None:
+            when = f"due {item.todoist_due.isoformat()}"
         else:
             when = "no date"
         scheduled = earliest.get(item.id)
@@ -1161,7 +1174,7 @@ def _render_at_risk(at_risk: list[Item], earliest: dict[str, date]) -> list[str]
             )
         else:
             lines.append(
-                f"{item.id}\t-\tP{item.priority}\t{format_minutes(item.minutes)}\t"
+                f"{item.id}\t{_slotless_date(item, final_dates)}\tP{item.priority}\t{format_minutes(item.minutes)}\t"
                 f"{item.content} ({when})"
             )
     lines.append("")

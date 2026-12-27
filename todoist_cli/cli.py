@@ -738,7 +738,7 @@ def _format_task_row(item: "planner.Item", final_dates: dict, today: date, *, co
     size = "" if has_title_hint else f" {planner.format_minutes(item.minutes)}"
 
     title = item.content
-    if color and tracker.dates_include_today(item.due_date, item.deadline, today=today):
+    if color and tracker.dates_include_today(item.todoist_due, item.deadline, today=today):
         title = tracker.bold(title)
     tag = tracker.priority_tag(item.priority, color=color)
     change = _date_change(item, final_dates)
@@ -760,13 +760,24 @@ def _date_change(item: "planner.Item", final_dates: dict) -> str:
     # the plan is moving its date. A plan-only recurring task does get one — the
     # plan does move it — and its marker says Todoist keeps the old date.
     new_date = None if item.pinned else final_dates.get(item.id)
-    if item.due_date and new_date and item.due_date != new_date:
-        return f" ({tracker.format_date(item.due_date)} -> {tracker.format_date(new_date)})"
+    old_date = item.todoist_due
+    if old_date and new_date and old_date != new_date:
+        return f" ({tracker.format_date(old_date)} -> {tracker.format_date(new_date)})"
     if new_date:
         return f" ({tracker.format_date(new_date)})"
-    if item.due_date:
-        return f" ({tracker.format_date(item.due_date)})"
+    if old_date:
+        return f" ({tracker.format_date(old_date)})"
     return ""
+
+
+def _print_initial_dates(items: list, final_dates: dict) -> None:
+    """Name each @setdate task and the first due date it is about to get."""
+    dated = [(final_dates[i.id], i.content) for i in items if i.setdate and i.id in final_dates]
+    if not dated:
+        return
+    print(f"\nInitial due dates ('{planner.SETDATE_LABEL}' is removed):")
+    for day, content in sorted(dated):
+        print(f"   {content} -> {tracker.format_date(day)}")
 
 
 def _format_moved(m: "planner.MovedTask") -> str:
@@ -990,15 +1001,18 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
     earliest = planner.earliest_scheduled_dates(result, buckets)
     final_dates = dict(earliest)
     moved = planner.moved_out_of_view(items, result, buckets)
+    left_undated: set[str] = set()  # @setdate tasks given `-`: the one kind parking must not re-date
     while True:
         # Re-applied every pass, not once up front: the editor branch pops a
         # date for every `-`, and an overdue task left behind that way still
         # needs parking. A parked task shows its old -> new arrow under "At
         # risk" but not under the parking day itself — it has no chunk there,
         # since it was re-dated rather than scheduled.
-        final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets)
+        parkable = [i for i in items if i.id not in left_undated]
+        final_dates = planner.park_unplaced_dates(final_dates, parkable, today, buckets)
 
         _print_schedule(result, buckets, earliest, final_dates, today, color=interactive, moved=moved)
+        _print_initial_dates(items, final_dates)
 
         choice = _read_choice(args.yes)
         if choice in ("q", "quit"):
@@ -1007,8 +1021,11 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
         if choice in ("", "y", "yes"):
             return final_dates
         if choice in ("e", "edit"):
-            edited_text = tracker.open_in_editor(planner.render_editor_text(result, buckets, capacity))
+            edited_text = tracker.open_in_editor(
+                planner.render_editor_text(result, buckets, capacity, final_dates)
+            )
             _apply_editor_edits(edited_text, items_by_id, final_dates)
+            left_undated = {i.id for i in items if i.setdate and i.id not in final_dates}
             continue
         print("Please answer y, e, or q.")
 
@@ -1018,8 +1035,11 @@ def _print_dry_run(pending_label_changes) -> None:
     if pending_label_changes:
         print("\nLabel changes that would be made:")
         for item, _new_labels, action in pending_label_changes:
-            verb = "Add" if action == "add" else "Remove"
-            print(f"  {verb} '{_AT_RISK_LABEL}': {item.content}")
+            if item.setdate:
+                print(f"  Remove '{planner.SETDATE_LABEL}': {item.content}")
+            if action is not None:
+                verb = "Add" if action == "add" else "Remove"
+                print(f"  {verb} '{_AT_RISK_LABEL}': {item.content}")
 
 
 def _fetch_plan_inputs(client):
@@ -1058,7 +1078,9 @@ def cmd_plan(args: argparse.Namespace) -> None:
     task_labels_by_id = {t["id"]: list(t.get("labels", [])) for t in tasks}
 
     inbox_id = next((p["id"] for p in projects if p.get("inbox_project")), None)
-    items = planner.build_items(tasks, inbox_id, today, config, overflow.recorded_ids(inbox_id))
+    items = planner.build_items(
+        tasks, inbox_id, today, config, overflow.recorded_ids(inbox_id), setdate_buckets=buckets
+    )
     items_by_id = {item.id: item for item in items}
 
     result = planner.pack(items, capacity)

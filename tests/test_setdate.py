@@ -1,5 +1,7 @@
 """@setdate: an undated task gets its first due date from the plan, which removes the label."""
 
+import re
+import sys
 from datetime import date, timedelta
 from unittest.mock import MagicMock, call, patch
 
@@ -8,6 +10,7 @@ from hypothesis import given, strategies as st
 
 from todoist_cli import cli, planner
 from todoist_cli.client import TodoistAPIError
+from tests.test_cli import _FixedDateTime, _fully_booked, _interactive, _plan_client
 from tests.test_planner import make_config, make_task
 
 TODAY = date(2026, 12, 17)  # a Thursday
@@ -221,3 +224,117 @@ class TestApply:
         lines = path.read_text().splitlines()
         assert "s1\t2026-12-24\t-\tCall Pat" in lines
         assert 'LABELS\ts1\t["setdate", "x"]\t["x"]\tCall Pat' in lines
+
+
+def run_plan(tmp_path, tasks, *flags, choices=("y",), edit=None, busy=()):
+    """Run `todoist plan` in a terminal on Tue Jul 28 2026 (window: through Tue Aug 4).
+
+    `edit` maps the editor's text to the saved text. Returns (client, exit code).
+    """
+    stdin_p, stdout_p = _interactive()
+    with patch.dict("os.environ", {"TODOIST_API_TOKEN": "test-token"}), \
+         patch("todoist_cli.cli.TodoistClient") as MockClient, \
+         patch("todoist_cli.cli.tracker.gog_auth_ok", return_value=True), \
+         patch("todoist_cli.cli.tracker.fetch_busy", return_value=list(busy)), \
+         patch("todoist_cli.cli.tracker.open_in_editor", side_effect=edit), \
+         patch("todoist_cli.cli.datetime", _FixedDateTime), \
+         patch("todoist_cli.cli._PLAN_LOG_DIR", tmp_path), \
+         patch("builtins.input", side_effect=["", *choices]), \
+         stdin_p, stdout_p:
+        client = _plan_client(MockClient, tasks)
+        sys.argv = ["todoist", "plan", *flags, "--config", str(tmp_path / "nope.toml")]
+        try:
+            cli.main()
+            code = 0
+        except SystemExit as exc:
+            code = exc.code
+    return client, code
+
+
+def redate(value):
+    """An editor session that sets task s1's date column to `value`."""
+    return lambda text: re.sub(r"(?m)^s1\t[^\t]+", f"s1\t{value}", text)
+
+
+class TestPlanCommand:
+    TASK = setdate_task(content="Call Pat", labels=["setdate", "x"])
+
+    def test_names_the_task_and_date_writes_once_and_logs_no_old_date(self, tmp_path, capsys):
+        client, code = run_plan(tmp_path, [self.TASK])
+        assert code == 0
+        client.update_task.assert_called_once_with("s1", due_date="2026-08-04", labels=["x"])
+        out = capsys.readouterr().out
+        assert "Initial due dates ('setdate' is removed):\n   Call Pat -> Aug 4\n" in out
+        assert "P4 Call Pat 30m (Aug 4)\n" in out
+        (log,) = tmp_path.glob("plan-*.txt")
+        assert "s1\t2026-08-04\t-\tCall Pat" in log.read_text().splitlines()
+
+    def test_no_section_without_a_setdate_task(self, tmp_path, capsys):
+        run_plan(tmp_path, [setdate_task(labels=[], due_date="2026-07-29")])
+        assert "Initial due dates" not in capsys.readouterr().out
+
+    def test_dry_run_writes_nothing_and_says_what_would_change(self, tmp_path, capsys):
+        client, code = run_plan(tmp_path, [self.TASK], "--dry-run")
+        assert code == 0
+        client.update_task.assert_not_called()
+        assert list(tmp_path.glob("plan-*.txt")) == []
+        out = capsys.readouterr().out
+        assert "Call Pat -> Aug 4" in out
+        assert out.endswith("Label changes that would be made:\n  Remove 'setdate': Call Pat\n")
+
+    def test_dry_run_names_both_label_changes(self, tmp_path, capsys):
+        run_plan(tmp_path, [self.TASK], "--dry-run", busy=_fully_booked())
+        assert capsys.readouterr().out.endswith("  Remove 'setdate': Call Pat\n  Add 'atrisk': Call Pat\n")
+
+    def test_quitting_writes_nothing(self, tmp_path):
+        client, code = run_plan(tmp_path, [self.TASK], choices=("q",))
+        assert code == 1
+        client.update_task.assert_not_called()
+
+    @pytest.mark.parametrize("booked", [False, True])  # True: no slot, so parking must leave it alone too
+    def test_dash_in_the_editor_writes_nothing(self, tmp_path, capsys, booked):
+        client, code = run_plan(
+            tmp_path, [self.TASK], choices=("e", "y"), edit=redate("-"), busy=_fully_booked() if booked else ()
+        )
+        assert code == 0
+        client.update_task.assert_not_called()
+        (log,) = tmp_path.glob("plan-*.txt")
+        assert "s1" not in log.read_text()
+        assert capsys.readouterr().out.count("Initial due dates") == 1  # before the edit only
+
+    def test_dash_still_parks_other_tasks(self, tmp_path):
+        other = make_task(id="o", due_date="2026-07-20")
+        client, _ = run_plan(
+            tmp_path, [self.TASK, other], choices=("e", "y"), edit=redate("-"), busy=_fully_booked())
+        assert client.update_task.call_args_list[0] == call("o", due_date="2026-08-05")
+        assert not [c for c in client.update_task.call_args_list if c.args[0] == "s1"]
+
+    @pytest.mark.parametrize("booked, labels", [(False, ["x"]), (True, ["x", "atrisk"])])
+    def test_edited_date_is_written_and_the_label_removed(self, tmp_path, booked, labels):
+        client, _ = run_plan(
+            tmp_path, [self.TASK], choices=("e", "y"), edit=redate("2026-07-30"),
+            busy=_fully_booked() if booked else (),
+        )
+        client.update_task.assert_called_once_with("s1", due_date="2026-07-30", labels=labels)
+
+    def test_saving_the_editor_unchanged_keeps_a_parked_date(self, tmp_path):
+        client, _ = run_plan(
+            tmp_path, [self.TASK], choices=("e", "y"), edit=lambda text: text, busy=_fully_booked())
+        client.update_task.assert_called_once_with("s1", due_date="2026-08-05", labels=["x", "atrisk"])
+
+    def test_editor_text_shows_no_invented_due_date(self, tmp_path):
+        seen = []
+        run_plan(tmp_path, [self.TASK, make_task(id="o", due_date="2026-08-04")], choices=("e", "y"),
+                 edit=lambda text: seen.append(text) or text, busy=_fully_booked())
+        assert "s1\t2026-08-05\tP4\t30m\tCall Pat (no date)" in seen[0].splitlines()
+        assert "o\t-\tP4\t30m\tDo the thing (due 2026-08-04)" in seen[0].splitlines()
+
+    def test_failed_write_exits_nonzero(self, tmp_path):
+        with patch("todoist_cli.cli._write_plan_date", side_effect=TodoistAPIError("boom")):
+            client, code = run_plan(tmp_path, [self.TASK], busy=_fully_booked())
+        assert code == 1
+        client.update_task.assert_not_called()
+
+    def test_bold_ignores_a_provisional_date_of_today(self):
+        it = planner.Item("s1", "Call Pat", 4, TODAY, None, 30, False, setdate=True)
+        assert "\x1b[1m" not in cli._format_task_row(it, {}, TODAY, color=True)
