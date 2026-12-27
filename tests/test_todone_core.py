@@ -57,6 +57,7 @@ def make_app(today: date = MONDAY, hour: int = 8, busy_error: str | None = None,
         fetch_busy=fetch_busy,
         write_event=write_event,
         now=clock,
+        events=todone_fake.FakeCalendar(),
         write_plan_log=log,
     )
     app = Todone(services)
@@ -752,6 +753,7 @@ class TestServer:
         app = Todone(services)
         assert app.refresh()["calendar_error"] is None
         services.write_plan_log({}, {}, [], {})
+        assert isinstance(services.events, todone_fake.FakeCalendar)
 
     def test_real_services_use_the_config_account(self, tmp_path, monkeypatch):
         config = tmp_path / "plan.toml"
@@ -772,6 +774,7 @@ class TestServer:
         assert "me@example.com" in services.calendar_help("insufficient authentication scopes")
         monkeypatch.setattr(todone_server.tracker, "run_reauth_detached", lambda a: calls.append(a) or True)
         assert services.reauth() is True and calls[-1] == "me@example.com"
+        assert services.events == todone_server.tracker.GogEvents("me@example.com")
         assert services.now().tzinfo is not None
 
     def test_stop_failure_includes_calendar_help(self):

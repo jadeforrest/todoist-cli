@@ -48,7 +48,7 @@ struct TodoneApp: App {
                 Divider()
             }
             CommandGroup(after: .toolbar) {
-                Button("Refresh") { Task { await model.refresh(forceCalendar: true) } }
+                Button("Refresh") { Task { await model.refreshAndCleanUp(forceCalendar: true) } }
                     .keyboardShortcut("r")
                 Button(model.showPlanner ? "Hide Planner" : "Show Planner") { model.togglePlanner() }
                     .keyboardShortcut("p")

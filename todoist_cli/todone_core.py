@@ -14,12 +14,13 @@ in-memory versions.
 from __future__ import annotations
 
 import dataclasses
+import sys
 import threading
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
 
-from . import cli, due_edit, overflow, planner, tracker
+from . import cli, due_edit, overflow, planner, schedule, tracker
 
 BUSY_CACHE_SECONDS = 15 * 60
 NO_DATE = "no date"
@@ -34,6 +35,8 @@ class Services:
     # (title, start, end, description, color_id) -> (ok, message)
     write_event: Callable[..., tuple[bool, str]]
     now: Callable[[], datetime]
+    # Where the Schedule button's events are written, listed and deleted.
+    events: schedule.Calendar
     write_plan_log: Callable[..., Any] = cli._write_plan_log
     apply_plan: Callable[..., tuple] = cli._apply_plan
     # gog error message -> what to do about it, or None when unrecognized.
@@ -484,6 +487,9 @@ class Todone:
         if task_id in self.timers:
             raise TodoneError("stop the timer before completing this task")
         self.services.client.close_task(task_id)
+        # Off the request thread: the calendar takes a second or more, up to a
+        # minute when it hangs, and completing a task shouldn't wait for it.
+        self.services.run_in_background(lambda: self._remove_scheduled(task_id))
         return self.refresh()
 
     def toggle_fixed(self, task_id: str) -> dict:
@@ -492,6 +498,77 @@ class Todone:
         new = kept if len(kept) != len(labels) else labels + [planner.FIXED_LABEL]
         self.services.client.update_task(task_id, labels=new)
         return self.refresh()
+
+    # -- today's schedule on the calendar --------------------------------
+
+    def schedule_today(self) -> dict:
+        """Put today's tasks on the calendar as free events; the snapshot's `schedule`
+        says how many were created, what wasn't placed and what went wrong.
+
+        Reads everything afresh and cleans up first. If busy times or the events
+        already there can't be read, nothing is created: guessing would double-book
+        or duplicate. Nothing in Todoist changes.
+        """
+        self.refresh(force_calendar=True)
+        if self._busy is None:
+            return self._scheduled([], [], [self._calendar_problem("couldn't read the calendar", self.calendar_error)])
+        now, today = self._today()
+        config, calendar = self.services.config, self.services.events
+        try:
+            cleanup = schedule.clean_up(calendar, self.services.client.get_task, now, config.timezone)
+        except RuntimeError as exc:
+            return self._scheduled([], [], [self._calendar_problem("couldn't list scheduled events", str(exc))])
+        tasks = {t["id"]: t for t in self.tasks}
+        placed, unplaced = schedule.plan_today(
+            self._items(), tasks, self._busy.intervals, cleanup.kept, config, now
+        )
+        created, failed, errors = schedule.create_events(
+            calendar, placed, today, lambda task_id: cli._task_url(tasks[task_id])
+        )
+        return self._scheduled(created, unplaced + failed, cleanup.errors + errors)
+
+    def _scheduled(self, created: list, unplaced: list[schedule.Unplaced], errors: list[str]) -> dict:
+        snap = self.snapshot()
+        snap["schedule"] = {
+            "created": len(created),
+            "unplaced": [{"id": u.task_id, "title": u.title, "reason": u.reason} for u in unplaced],
+            "error": "\n".join(errors) or None,
+        }
+        return snap
+
+    def cleanup_schedule(self) -> dict:
+        """Delete scheduled events that are over or whose task is done or re-dated.
+
+        The app calls this on its own after launch, on its timer and from the
+        refresh button. It isn't part of `refresh`, which every action waits
+        for. It never raises: a calendar problem is only reported.
+        """
+        now, _ = self._today()
+        try:
+            result = schedule.clean_up(
+                self.services.events, self.services.client.get_task, now, self.services.config.timezone
+            )
+        except Exception as exc:
+            print(f"schedule cleanup failed: {exc}", file=sys.stderr)
+            return {"deleted": 0, "error": str(exc)}
+        for error in result.errors:
+            print(f"schedule cleanup: {error}", file=sys.stderr)
+        return {"deleted": result.deleted, "error": "\n".join(result.errors) or None}
+
+    def _remove_scheduled(self, task_id: str) -> None:
+        """Delete a completed task's event. A failure is left for the next cleanup."""
+        now, _ = self._today()
+        try:
+            result = schedule.remove_task_events(self.services.events, task_id, now, self.services.config.timezone)
+        except Exception as exc:
+            print(f"couldn't remove the event of completed task {task_id}: {exc}", file=sys.stderr)
+            return
+        for error in result.errors:
+            print(f"completed task {task_id}: {error}", file=sys.stderr)
+
+    def _calendar_problem(self, what: str, message: str | None) -> str:
+        help_text = self.services.calendar_help(message or "") or ""
+        return f"{what}: {message}\n{help_text}".strip()
 
     # -- timers ----------------------------------------------------------
 
@@ -523,8 +600,7 @@ class Todone:
             timer.title, timer.started_at, timer.stopped_at, timer.description, color
         )
         if not ok:
-            help_text = self.services.calendar_help(message) or ""
-            raise TodoneError(f"couldn't log to the calendar: {message}\n{help_text}".strip())
+            raise TodoneError(self._calendar_problem("couldn't log to the calendar", message))
         del self.timers[task_id]
         return self.snapshot()
 
