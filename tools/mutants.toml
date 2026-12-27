@@ -123,8 +123,8 @@ label = "park: mutate the caller's dict in place"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets)"
-new = "final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets[:1])"
+old = "final_dates = planner.park_unplaced_dates(final_dates, parkable, today, buckets)"
+new = "final_dates = planner.park_unplaced_dates(final_dates, parkable, today, buckets[:1])"
 label = "cmd_plan: parks against only the first day instead of the whole horizon"
 
 # --- todoist_cli._validated_deadline: only canonical YYYY-MM-DD reaches the API
@@ -449,14 +449,14 @@ label = "park: overdue recurring tasks parked a week out"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "            if item.recurrence is None:\n                client.update_task"
-new = "            if True:\n                client.update_task"
+old = "    elif item.recurrence is None:\n        client.update_task"
+new = "    elif True:\n        client.update_task"
 label = "apply: recurring task written with due_date (drops the rule)"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "if not item.date_writable or new_date is None or new_date == item.due_date:"
-new = "if item.pinned or new_date is None or new_date == item.due_date:"
+old = "if not item.date_writable or new_date is None or new_date == item.todoist_due:"
+new = "if item.pinned or new_date is None or new_date == item.todoist_due:"
 label = "apply: plan-only recurring task written back (cadence drifts)"
 
 [[mutant]]
@@ -712,8 +712,8 @@ label = "hand_movable: drop recurrence check (a drifting @fixed series could be 
 
 [[mutant]]
 file = "todoist_cli/planner.py"
-old = "                timed=bool(due.get(\"datetime\")) if due else False,"
-new = "                timed=False,"
+old = "        timed=bool(due.get(\"datetime\")) if due else False,"
+new = "        timed=False,"
 label = "build_items: never timed (a drag would drop a task's time of day)"
 
 [[mutant]]
@@ -963,8 +963,8 @@ label = "_in_window: undated overflow tasks are not planned"
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = ", overflow.recorded_ids(inbox_id))"
-new = ")"
+old = "config, overflow.recorded_ids(inbox_id), setdate"
+new = "config, setdate"
 label = "cmd_plan: the recorded Inbox overflow is ignored"
 
 [[mutant]]
@@ -1140,3 +1140,149 @@ file = "todoist_cli/todone_core.py"
 old = "        if self._busy is None:\n            return self._scheduled("
 new = "        if False:\n            return self._scheduled("
 label = "todone schedule: runs without knowing the busy times"
+
+# --- @setdate: the plan gives an undated task its first due date
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    if t.get(\"due\") or item.crm or not _has_label(t, SETDATE_LABEL):"
+new = "    if item.crm or not _has_label(t, SETDATE_LABEL):"
+label = "setdate: a task that has a due date is re-dated"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    if t.get(\"due\") or item.crm or not _has_label(t, SETDATE_LABEL):"
+new = "    if t.get(\"due\") or not _has_label(t, SETDATE_LABEL):"
+label = "setdate: a CRM-owned task is dated"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    if t.get(\"due\") or item.crm or not _has_label(t, SETDATE_LABEL):"
+new = "    if t.get(\"due\") or item.crm or SETDATE_LABEL not in (t.get(\"labels\") or []):"
+label = "setdate: label case matters"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    if not days:\n        return None\n    initial"
+new = "    initial"
+label = "setdate: crash when no planned day suits the task"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    initial = days[-1] if item.deadline is None"
+new = "    initial = buckets[-1] if item.deadline is None"
+label = "setdate: provisional date on a weekend the task cannot use"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    initial = days[-1] if item.deadline is None"
+new = "    initial = days[0] if item.deadline is None"
+label = "setdate: provisional date at the start of the window"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "else _deadline_parking_day(item.deadline, days)\n    return replace"
+new = "else days[-1]\n    return replace"
+label = "setdate: provisional date past the deadline"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        if marked is not None:\n"
+new = "        if marked is not None and _in_window(t, None, None, inbox_project_id, horizon_end, extra_inbox_ids):\n"
+label = "setdate: tasks outside the Inbox are ignored"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        return None if self.setdate else self.due_date"
+new = "        return self.due_date"
+label = "setdate: the provisional date is taken for a real one"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "        original = item.deadline or item.todoist_due"
+new = "        original = item.deadline or item.due_date"
+label = "setdate: a provisional date is reported as missed"
+
+[[mutant]]
+file = "todoist_cli/planner.py"
+old = "    parked = final_dates.get(item.id) if item.setdate else None"
+new = "    parked = None"
+label = "setdate: saving the editor unchanged declines a task with no slot"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "or new_date == item.todoist_due:"
+new = "or new_date == item.due_date:"
+label = "setdate: nothing written when the plan keeps the provisional date"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "labels=setdate_labels.get(item.id))"
+new = "labels=None)"
+label = "setdate: the label is never removed"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "l.lower() != planner.SETDATE_LABEL]"
+new = "l != planner.SETDATE_LABEL]"
+label = "setdate: a label in another case is not removed"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "                kept = [l for l in labels if"
+new = "                kept = [l for l in task_labels_by_id[item.id] if"
+label = "setdate: the atrisk change is lost"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "            if item.id in final_dates:\n"
+new = "            if True:\n"
+label = "setdate: a task given `-` is logged as relabelled"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "        if item.setdate:\n            continue  # went with the date"
+new = "        if False:\n            continue  # went with the date"
+label = "setdate: label removed after a failed date write"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "item.todoist_due.isoformat() if item.todoist_due else \"-\""
+new = "item.due_date.isoformat() if item.due_date else \"-\""
+label = "setdate: plan log records the provisional date as the old one"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "            left_undated = {i.id for i in items if i.setdate and i.id not in final_dates}"
+new = "            pass"
+label = "setdate: `-` on a task with no slot is parked anyway"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "overflow.recorded_ids(inbox_id), setdate_buckets=buckets"
+new = "overflow.recorded_ids(inbox_id)"
+label = "setdate: todoist plan does not opt in"
+
+[[mutant]]
+file = "todoist_cli/cli.py"
+old = "        _print_initial_dates(items, final_dates)\n"
+new = ""
+label = "setdate: the dated tasks are not named"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        items = self._items(buckets)"
+new = "        items = self._items()"
+label = "setdate: Todone's proposal does not opt in"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        items = self._items(self._buckets())"
+new = "        items = self._items()"
+label = "setdate: Todone's confirm drops the tasks it proposed"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "i.id: i.todoist_due for i in items"
+new = "i.id: i.due_date for i in items"
+label = "setdate: Todone shows the provisional date as the original"

@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import sys
 import threading
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
@@ -193,10 +194,12 @@ class Todone:
     def _inbox_id(self) -> str | None:
         return next((p["id"] for p in self.projects if p.get("inbox_project")), None)
 
-    def _items(self) -> list[planner.Item]:
+    def _items(self, setdate_buckets: Collection[date] = ()) -> list[planner.Item]:
+        """The planner's items. Only planning passes `setdate_buckets`, so a
+        @setdate task's provisional date shows up nowhere else."""
         _, today = self._today()
         return planner.build_items(
-            self.tasks, self._inbox_id(), today, self.services.config, self.inbox_overflow_ids
+            self.tasks, self._inbox_id(), today, self.services.config, self.inbox_overflow_ids, setdate_buckets
         )
 
     def _spilled(self, task: dict) -> bool:
@@ -423,15 +426,15 @@ class Todone:
         if capacity is None:
             raise TodoneError(f"can't plan without the calendar: {self.calendar_error}")
         _, today = self._today()
-        items = self._items()
         buckets = sorted(capacity)
+        items = self._items(buckets)
         result = planner.pack(items, capacity)
         final = planner.park_unplaced_dates(
             planner.earliest_scheduled_dates(result, buckets), items, today, buckets
         )
         self.draft = Draft(
             final_dates=final,
-            original_dates={i.id: i.due_date for i in items},
+            original_dates={i.id: i.todoist_due for i in items},
             at_risk_ids={i.id for i in result.at_risk},
             chunks=schedule_chunks(result),
             proposed_dates=dict(final),
@@ -454,11 +457,11 @@ class Todone:
         draft = self.draft
         client = self.services.client
         self.tasks = client.get_all_open_tasks()
-        items = self._items()
+        items = self._items(self._buckets())
         by_id = {i.id: i for i in items}
         final = {k: v for k, v in draft.final_dates.items() if k in by_id}
         labels = {t["id"]: list(t.get("labels") or []) for t in self.tasks}
-        changes = cli._pending_label_changes(items, draft.at_risk_ids, labels)
+        changes = cli._pending_label_changes(items, draft.at_risk_ids, labels, final)
         self.services.write_plan_log(final, by_id, changes, labels)
         updated, skipped, labels_changed, failed, _ = self.services.apply_plan(client, items, final, changes)
         self.draft = None

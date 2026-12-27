@@ -138,13 +138,13 @@ class TestLabels:
 
     def test_no_label_add_for_crm_task_but_for_other(self):
         items = self._items()
-        changes = cli._pending_label_changes(items, {"c1", "o"}, {"c1": ["crm-todos"], "o": []})
+        changes = cli._pending_label_changes(items, {"c1", "o"}, {"c1": ["crm-todos"], "o": []}, {})
         assert [(i.id, a) for i, _l, a in changes] == [("o", "add")]
 
     def test_no_label_removal_for_crm_task_but_for_other(self):
         items = self._items()
         at_risk = cli._AT_RISK_LABEL
-        changes = cli._pending_label_changes(items, set(), {"c1": ["crm-todos", at_risk], "o": [at_risk]})
+        changes = cli._pending_label_changes(items, set(), {"c1": ["crm-todos", at_risk], "o": [at_risk]}, {})
         assert [(i.id, a) for i, _l, a in changes] == [("o", "remove")]
 
 

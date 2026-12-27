@@ -738,7 +738,7 @@ def _format_task_row(item: "planner.Item", final_dates: dict, today: date, *, co
     size = "" if has_title_hint else f" {planner.format_minutes(item.minutes)}"
 
     title = item.content
-    if color and tracker.dates_include_today(item.due_date, item.deadline, today=today):
+    if color and tracker.dates_include_today(item.todoist_due, item.deadline, today=today):
         title = tracker.bold(title)
     tag = tracker.priority_tag(item.priority, color=color)
     change = _date_change(item, final_dates)
@@ -760,13 +760,24 @@ def _date_change(item: "planner.Item", final_dates: dict) -> str:
     # the plan is moving its date. A plan-only recurring task does get one — the
     # plan does move it — and its marker says Todoist keeps the old date.
     new_date = None if item.pinned else final_dates.get(item.id)
-    if item.due_date and new_date and item.due_date != new_date:
-        return f" ({tracker.format_date(item.due_date)} -> {tracker.format_date(new_date)})"
+    old_date = item.todoist_due
+    if old_date and new_date and old_date != new_date:
+        return f" ({tracker.format_date(old_date)} -> {tracker.format_date(new_date)})"
     if new_date:
         return f" ({tracker.format_date(new_date)})"
-    if item.due_date:
-        return f" ({tracker.format_date(item.due_date)})"
+    if old_date:
+        return f" ({tracker.format_date(old_date)})"
     return ""
+
+
+def _print_initial_dates(items: list, final_dates: dict) -> None:
+    """Name each @setdate task and the first due date it is about to get."""
+    dated = [(final_dates[i.id], i.content) for i in items if i.setdate and i.id in final_dates]
+    if not dated:
+        return
+    print(f"\nInitial due dates ('{planner.SETDATE_LABEL}' is removed):")
+    for day, content in sorted(dated):
+        print(f"   {content} -> {tracker.format_date(day)}")
 
 
 def _format_moved(m: "planner.MovedTask") -> str:
@@ -860,7 +871,7 @@ def _write_plan_log(
         item = items_by_id.get(tid)
         if item is None:
             continue
-        old_due = item.due_date.isoformat() if item.due_date else "-"
+        old_due = item.todoist_due.isoformat() if item.todoist_due else "-"
         lines.append(f"{tid}\t{new_date.isoformat()}\t{old_due}\t{_clean(item.content)}")
     for item, new_labels, _action in label_changes or []:
         old = (old_labels or {}).get(item.id, [])
@@ -926,20 +937,34 @@ def _read_busy(account, config, window_start, window_end):
         sys.exit(1)
 
 
-def _pending_label_changes(items, at_risk_ids, task_labels_by_id):
-    changes: list[tuple[planner.Item, list[str], str]] = []
+def _with_at_risk(current: list[str], should_have: bool) -> tuple[list[str], str | None]:
+    """`current` with the at-risk label added or removed, and which it was
+    ("add"/"remove"; None if it was already right)."""
+    if should_have == (_AT_RISK_LABEL in current):
+        return current, None
+    if should_have:
+        return current + [_AT_RISK_LABEL], "add"
+    return [l for l in current if l != _AT_RISK_LABEL], "remove"
+
+
+def _pending_label_changes(items, at_risk_ids, task_labels_by_id, final_dates):
+    """(item, new labels, at-risk action) for each task whose labels the plan changes.
+
+    A @setdate task that is getting a date always has an entry, without that
+    label; its action is None when at-risk doesn't change. One that isn't
+    getting a date (`-` in the editor) has none: nothing is written for it.
+    """
+    changes: list[tuple[planner.Item, list[str], str | None]] = []
     for item in items:
         if item.crm:
             continue  # todo-sync owns these tasks: no planner relabels them
-        current = task_labels_by_id.get(item.id, [])
-        should_have = item.id in at_risk_ids
-        has_label = _AT_RISK_LABEL in current
-        if should_have == has_label:
-            continue
-        if should_have:
-            changes.append((item, current + [_AT_RISK_LABEL], "add"))
-        else:
-            changes.append((item, [l for l in current if l != _AT_RISK_LABEL], "remove"))
+        labels, action = _with_at_risk(task_labels_by_id.get(item.id, []), item.id in at_risk_ids)
+        if item.setdate:
+            if item.id in final_dates:
+                kept = [l for l in labels if l.lower() != planner.SETDATE_LABEL]
+                changes.append((item, kept, action))
+        elif action is not None:
+            changes.append((item, labels, action))
     return changes
 
 
@@ -976,15 +1001,18 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
     earliest = planner.earliest_scheduled_dates(result, buckets)
     final_dates = dict(earliest)
     moved = planner.moved_out_of_view(items, result, buckets)
+    left_undated: set[str] = set()  # @setdate tasks given `-`: the one kind parking must not re-date
     while True:
         # Re-applied every pass, not once up front: the editor branch pops a
         # date for every `-`, and an overdue task left behind that way still
         # needs parking. A parked task shows its old -> new arrow under "At
         # risk" but not under the parking day itself — it has no chunk there,
         # since it was re-dated rather than scheduled.
-        final_dates = planner.park_unplaced_dates(final_dates, items, today, buckets)
+        parkable = [i for i in items if i.id not in left_undated]
+        final_dates = planner.park_unplaced_dates(final_dates, parkable, today, buckets)
 
         _print_schedule(result, buckets, earliest, final_dates, today, color=interactive, moved=moved)
+        _print_initial_dates(items, final_dates)
 
         choice = _read_choice(args.yes)
         if choice in ("q", "quit"):
@@ -993,8 +1021,11 @@ def _approve_plan(args, interactive, items, items_by_id, result, buckets, capaci
         if choice in ("", "y", "yes"):
             return final_dates
         if choice in ("e", "edit"):
-            edited_text = tracker.open_in_editor(planner.render_editor_text(result, buckets, capacity))
+            edited_text = tracker.open_in_editor(
+                planner.render_editor_text(result, buckets, capacity, final_dates)
+            )
             _apply_editor_edits(edited_text, items_by_id, final_dates)
+            left_undated = {i.id for i in items if i.setdate and i.id not in final_dates}
             continue
         print("Please answer y, e, or q.")
 
@@ -1004,8 +1035,11 @@ def _print_dry_run(pending_label_changes) -> None:
     if pending_label_changes:
         print("\nLabel changes that would be made:")
         for item, _new_labels, action in pending_label_changes:
-            verb = "Add" if action == "add" else "Remove"
-            print(f"  {verb} '{_AT_RISK_LABEL}': {item.content}")
+            if item.setdate:
+                print(f"  Remove '{planner.SETDATE_LABEL}': {item.content}")
+            if action is not None:
+                verb = "Add" if action == "add" else "Remove"
+                print(f"  {verb} '{_AT_RISK_LABEL}': {item.content}")
 
 
 def _fetch_plan_inputs(client):
@@ -1044,16 +1078,18 @@ def cmd_plan(args: argparse.Namespace) -> None:
     task_labels_by_id = {t["id"]: list(t.get("labels", [])) for t in tasks}
 
     inbox_id = next((p["id"] for p in projects if p.get("inbox_project")), None)
-    items = planner.build_items(tasks, inbox_id, today, config, overflow.recorded_ids(inbox_id))
+    items = planner.build_items(
+        tasks, inbox_id, today, config, overflow.recorded_ids(inbox_id), setdate_buckets=buckets
+    )
     items_by_id = {item.id: item for item in items}
 
     result = planner.pack(items, capacity)
     at_risk_ids = {item.id for item in result.at_risk}
-    pending_label_changes = _pending_label_changes(items, at_risk_ids, task_labels_by_id)
 
     final_dates = _approve_plan(
         args, interactive, items, items_by_id, result, buckets, capacity, today
     )
+    pending_label_changes = _pending_label_changes(items, at_risk_ids, task_labels_by_id, final_dates)
 
     if args.dry_run:
         _print_dry_run(pending_label_changes)
@@ -1069,32 +1105,46 @@ def cmd_plan(args: argparse.Namespace) -> None:
     _exit_if_failed(failed, attempted)
 
 
+def _write_plan_date(client, item, new_date, setdate_labels) -> None:
+    if item.setdate:
+        # One call, so the label can't go without the date being written. A
+        # missing entry leaves the labels alone.
+        client.update_task(item.id, due_date=new_date.isoformat(), labels=setdate_labels.get(item.id))
+    elif item.recurrence is None:
+        client.update_task(item.id, due_date=new_date.isoformat())
+    else:
+        # update_task's due_date would drop the recurrence.
+        client.reschedule_recurring(item.id, new_date.isoformat(), item.recurrence)
+
+
 def _apply_plan(client, items, final_dates, pending_label_changes):
     """Apply date and label changes, continuing past failures.
+
+    A @setdate task's labels go in the same update as its date, never on their own.
 
     Returns (updated, skipped, labels_changed, failed, attempted).
     """
     updated = skipped = labels_changed = failed = attempted = 0
+    setdate_labels = {item.id: labels for item, labels, _action in pending_label_changes if item.setdate}
     for item in items:
         new_date = final_dates.get(item.id)
         # Pinned (timed or @fixed) tasks are never rewritten, and a recurring
         # one only when its rule can't drift (see planner.recurrence_writable).
-        if not item.date_writable or new_date is None or new_date == item.due_date:  # date_writable refuses CRM tasks
+        if not item.date_writable or new_date is None or new_date == item.todoist_due:  # date_writable refuses CRM tasks
             skipped += 1
             continue
         attempted += 1
         try:
-            if item.recurrence is None:
-                client.update_task(item.id, due_date=new_date.isoformat())
-            else:
-                # update_task's due_date would drop the recurrence.
-                client.reschedule_recurring(item.id, new_date.isoformat(), item.recurrence)
+            _write_plan_date(client, item, new_date, setdate_labels)
             updated += 1
+            labels_changed += item.id in setdate_labels
         except TodoistAPIError as exc:
             failed += 1
             print(f"  WARNING: could not update {item.id}: {exc}", file=sys.stderr)
 
     for item, new_labels, _action in pending_label_changes:
+        if item.setdate:
+            continue  # went with the date; if that failed, the label has to stay
         if item.crm:
             continue  # defence in depth: a hand-built change list must not relabel these
         attempted += 1
