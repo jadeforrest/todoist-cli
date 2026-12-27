@@ -464,6 +464,22 @@ def item_buckets(item: Item, buckets: list[date]) -> list[date]:
     return buckets if item.personal else [d for d in buckets if not is_weekend(d)]
 
 
+def merge_busy(
+    busy: list[tuple[datetime, datetime]], window_start: datetime, window_end: datetime
+) -> list[tuple[datetime, datetime]]:
+    """Busy intervals clamped to the window, sorted, with overlapping and touching ones joined."""
+    clamped = sorted(
+        (max(s, window_start), min(e, window_end)) for s, e in busy if e > window_start and s < window_end
+    )
+    merged: list[tuple[datetime, datetime]] = []
+    for s, e in clamped:
+        if merged and s <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
 def free_minutes(
     day: date,
     work_start: time,
@@ -480,16 +496,7 @@ def free_minutes(
     if window_start >= window_end:
         return 0
 
-    clamped = sorted(
-        (max(s, window_start), min(e, window_end)) for s, e in busy if e > window_start and s < window_end
-    )
-    merged: list[tuple[datetime, datetime]] = []
-    for s, e in clamped:
-        if merged and s <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
-        else:
-            merged.append((s, e))
-
+    merged = merge_busy(busy, window_start, window_end)
     total = (window_end - window_start).total_seconds() // 60
     busy_minutes = sum((e - s).total_seconds() // 60 for s, e in merged)
     return max(0, int(total - busy_minutes))
