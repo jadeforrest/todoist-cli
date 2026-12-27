@@ -61,6 +61,7 @@ todoist list | search --label NAME [--json] | filter "today | overdue" | close I
 todoist comment TASK_ID "text" [--json]
 todoist comment-delete COMMENT_ID
 todoist update ID [...] [--deadline YYYY-MM-DD | --clear-deadline]
+todoist schedule-cleanup [--config PATH]
 ```
 
 - **`create --overflow`**: Todoist allows 300 active tasks per project. When the project (default: the
@@ -77,6 +78,8 @@ todoist update ID [...] [--deadline YYYY-MM-DD | --clear-deadline]
 - **`comment-delete`**: takes the comment's id, not the task's, and can't be undone. After a "not found"
   error, the comment may already be deleted.
 - **`update --clear-deadline`**: removes the deadline. It can't be combined with `--deadline`.
+- **`schedule-cleanup`**: removes the calendar events Todone's Schedule button made that are over or whose
+  task is done. It exits non-zero if the calendar or a task couldn't be read. Todone runs the same cleanup itself.
 
 Installed at `~/.local/bin/todoist` by `ops/install-all.sh`. Don't use the `@crm-todos` label: `crm
 todo-sync` owns it. `todoist plan` and Todone never move, date or relabel those tasks (the label is

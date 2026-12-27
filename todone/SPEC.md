@@ -110,8 +110,44 @@ same logic as the `todoist` CLI.
   first. Each running timer shows in the header with a stop button; right-click
   to discard without logging. Timers live in the helper's memory; quitting mid-timer loses them.
 
+## Scheduling today on the calendar
+
+- **Schedule** (header; off while planning or while a call runs) calls the helper's
+  `schedule_today`: today's tasks, as the Today view shows them (overdue
+  included), become free events on the primary Google Calendar. Today only, and
+  nothing in Todoist changes. The rules are pure functions in
+  `todoist_cli/schedule.py`; the `gog` calls are `tracker.GogEvents`.
+- It reloads tasks and busy times, runs cleanup, then places:
+  - a task due today at a set time, at that time, busy or not, unless its end has passed;
+  - every other task, by priority then due date, in the first free block long
+    enough between now and the end of today's working hours. Busy time is the
+    calendar's plus our own events, which free/busy doesn't report. No splitting.
+  - Tasks sized 0 minutes are skipped. A task with an event still to end isn't
+    scheduled again; one whose event is over gets a new slot.
+  - A day without working hours (weekend, `days_off`) places timed tasks only.
+- If busy times or existing events can't be read, nothing is created.
+- The snapshot's `schedule` field (only on this answer) has `created`,
+  `unplaced` (title and reason) and `error`. The app shows the first two as a
+  notice and the error in the red banner.
+- Each event has private extended properties: `todone_schedule=1` (the marker),
+  `todone_task_id`, `todone_date` (the day) and `todone_due` (the task's due date,
+  time included, when scheduled). `schedule.marked_event` re-checks the marker on
+  every event a listing returns, and only what it accepts can be deleted.
+- **Cleanup** (`cleanup_schedule`, and `todoist schedule-cleanup`) lists marked
+  events from the last 30 days through today and deletes one when its end has
+  passed, or when `get_task` succeeds and shows the task completed, deleted or
+  with a due date other than `todone_due` (a completed recurring task moves to
+  its next date). A failed lookup deletes nothing.
+- The app calls it after launch, on the 15-minute timer and on the refresh button,
+  after the refresh itself. It is not part of the helper's `refresh`, which every
+  change goes through. Completing a task deletes its event by task id, in the
+  background so completing doesn't wait for the calendar. Calendar errors in
+  either are logged by the helper and never fail the action.
+
 ## Window size
 
+- When the header's button titles don't fit, Add and Log drop to icons (at the
+  default width they do), then Schedule and Planner; tooltips stay.
 - The normal window is portrait: 580×800 by default, still resizable (minimum
   460×500). The width scales with the text size (1160 at 2×) and is clamped to
   the screen; the height does not scale. Constants: `WindowLayout.defaultWidth`

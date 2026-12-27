@@ -475,8 +475,8 @@ label = "account: GOG_ACCOUNT overrides the account in the plan.toml `plan` load
 
 [[mutant]]
 file = "todoist_cli/cli.py"
-old = "    account = _resolve_account(config.account)"
-new = "    account = _resolve_account()"
+old = "    account = _resolve_account(config.account)\n    interactive"
+new = "    account = _resolve_account()\n    interactive"
 label = "account: plan --config's account ignored"
 
 [[mutant]]
@@ -986,3 +986,157 @@ old = """        task = client.get_task(args.task_id) if args.json else None
 new = """        comment = client.add_comment(args.task_id, args.text)
         task = client.get_task(args.task_id) if args.json else None"""
 label = "comment --json: a failed lookup leaves a comment behind"
+
+# --- schedule.py: only events carrying our marker may ever be deleted
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "    if props.get(MARKER_KEY) != MARKER_VALUE:"
+new = "    if False:"
+label = "schedule: the marker isn't re-checked on listed events"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "    if props.get(MARKER_KEY) != MARKER_VALUE:"
+new = "    if MARKER_KEY not in props:"
+label = "schedule: any marker value counts as ours"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = ' or raw.get("recurrence") or raw.get("recurringEventId"):'
+new = ":"
+label = "schedule: a series someone made from our event is deleted"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "    if not all(fields) or start is None or end is None:"
+new = "    if start is None or end is None:"
+label = "schedule: a marked event missing its task or due date is accepted"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "[e for e in events if e.task_id == task_id]"
+new = "events"
+label = "schedule: completing a task deletes every listed event of ours"
+
+# --- schedule.is_stale: what counts as done
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = """    if event.end <= now:
+        return True"""
+new = """    if event.end < now:
+        return True"""
+label = "schedule: an event ending right now is kept"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = '    if task is None or task.get("id") != event.task_id:'
+new = "    if task is None:"
+label = "schedule: an answer about another task deletes the event"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "    return due_value(task) != event.due"
+new = "    return due_value(task)[:10] != event.day"
+label = "schedule: due date compared with the event's day (overdue tasks' events go at once)"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "    return due_value(task) != event.due"
+new = "    return False"
+label = "schedule: a completed recurring task keeps its event"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = 'if task.get("checked") or task.get("is_completed") or task.get("is_deleted"):'
+new = 'if task.get("is_completed") or task.get("is_deleted"):'
+label = "schedule: API v1's `checked` ignored"
+
+# --- schedule: placing
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = 'return due.get("datetime") or due.get("date") or ""'
+new = 'return due.get("datetime") or ""'
+label = "schedule: a time in due.date (API v1) isn't read"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "    return parsed.replace(tzinfo=tz) if parsed.tzinfo is None else parsed.astimezone(tz)"
+new = "    return parsed.replace(tzinfo=tz)"
+label = "schedule: a UTC due time read as local"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "        elif _utc(at) + timedelta(minutes=item.minutes) <= now:"
+new = "        elif _utc(at) <= now:"
+label = "schedule: a timed task under way is skipped"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "if i.minutes > 0 and i.id not in done]"
+new = "if i.id not in done]"
+label = "schedule: 0-minute parents get events"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "if i.minutes > 0 and i.id not in done]"
+new = "if i.minutes > 0]"
+label = "schedule: pressing Schedule twice duplicates events"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = " + [(e.start, e.end) for e in existing]"
+new = ""
+label = "schedule: our own events aren't busy, so a new task overlaps them"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "            busy.append((start, start + length))"
+new = "            pass"
+label = "schedule: every untimed task lands in the same slot"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "        if busy_start - cursor >= length:"
+new = "        if busy_start - cursor > length:"
+label = "schedule: a gap exactly long enough is passed over"
+
+[[mutant]]
+file = "todoist_cli/schedule.py"
+old = "hours is None or planner.is_weekend(today) or today in config.days_off"
+new = "hours is None or planner.is_weekend(today)"
+label = "schedule: work placed on a day off"
+
+# --- the calls to gog, and keeping calendar trouble away from Todone
+
+[[mutant]]
+file = "todoist_cli/tracker.py"
+old = '    if not isinstance(data, dict) or "events" not in data:'
+new = "    if not isinstance(data, dict):"
+label = "gog events: output without a list reads as no events (duplicates every task)"
+
+[[mutant]]
+file = "todoist_cli/tracker.py"
+old = "    return gog_error_kind(message) is None and bool(_GONE_RE.search(message))"
+new = "    return bool(_GONE_RE.search(message))"
+label = "gog delete: a missing gog counts as deleted"
+
+[[mutant]]
+file = "todoist_cli/tracker.py"
+old = '"--private-prop-filter", private_prop, "--all-pages", "-j"'
+new = '"--private-prop-filter", private_prop, "-j"'
+label = "gog events: only the first page is read"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        self.services.run_in_background(lambda: self._remove_scheduled(task_id))"
+new = "        pass"
+label = "todone complete: the task's event is left on the calendar"
+
+[[mutant]]
+file = "todoist_cli/todone_core.py"
+old = "        if self._busy is None:\n            return self._scheduled("
+new = "        if False:\n            return self._scheduled("
+label = "todone schedule: runs without knowing the busy times"
