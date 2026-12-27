@@ -12,6 +12,7 @@ from todoist_cli import cli, planner
 from todoist_cli.client import TodoistAPIError
 from tests.test_cli import _FixedDateTime, _fully_booked, _interactive, _plan_client
 from tests.test_planner import make_config, make_task
+from tests.test_todone_core import _find, make_app
 
 TODAY = date(2026, 12, 17)  # a Thursday
 FRI, SAT = date(2026, 12, 18), date(2026, 12, 19)
@@ -338,3 +339,61 @@ class TestPlanCommand:
     def test_bold_ignores_a_provisional_date_of_today(self):
         it = planner.Item("s1", "Call Pat", 4, TODAY, None, 30, False, setdate=True)
         assert "\x1b[1m" not in cli._format_task_row(it, {}, TODAY, color=True)
+
+
+class TestTodone:
+    """The sample week starts Mon Nov 16 2026, so its window ends Mon Nov 23."""
+
+    def _app(self, *tasks):
+        app = make_app()
+        client = app.services.client
+        client.tasks.clear()
+        client.tasks.update({t["id"]: t for t in tasks})
+        app.refresh()
+        return app
+
+    def test_propose_writes_nothing(self):
+        app = self._app(setdate_task(project_id="work"), setdate_task("in", project_id="inbox"))
+        before = app.services.client.get_all_open_tasks()
+        snap = app.propose_plan()
+        assert app.services.client.get_all_open_tasks() == before
+        end = date(2026, 11, 23)
+        assert app.draft.final_dates == {"s1": end, "in": end}
+        assert app.draft.original_dates == {"s1": None, "in": None}
+        shown = _find(snap, "in")
+        assert (shown["due_date"], shown["original_due_date"], shown["moved"]) == ("2026-11-23", None, True)
+
+    def test_confirm_writes_the_date_and_removes_the_label(self):
+        app = self._app(setdate_task(project_id="work", labels=["x", "SetDate"], priority=3))
+        app.propose_plan()
+        snap = app.confirm_plan()
+        task = app.services.client.tasks["s1"]
+        assert (task["due"]["date"], task["labels"], task["priority"]) == ("2026-11-23", ["x"], 3)
+        assert snap["result"] == {"updated": 1, "skipped": 0, "labels_changed": 1, "failed": 0}
+        final, by_id, changes, _labels = app.log.call_args.args
+        assert final == {"s1": date(2026, 11, 23)} and by_id["s1"].todoist_due is None
+        assert [(i.id, new) for i, new, _ in changes] == [("s1", ["x"])]
+
+    def test_confirm_writes_a_dragged_date(self):
+        app = self._app(setdate_task(project_id="inbox"))
+        app.propose_plan()
+        app.move("s1", "2026-11-19")
+        app.confirm_plan()
+        task = app.services.client.tasks["s1"]
+        assert (task["due"]["date"], task["labels"]) == ("2026-11-19", [])
+
+    def test_task_labelled_after_the_proposal_waits_for_the_next_plan(self):
+        app = self._app()
+        app.propose_plan()
+        late = setdate_task(project_id="work")
+        app.services.client.tasks["s1"] = late
+        app.confirm_plan()
+        assert late["labels"] == ["setdate"] and not late.get("due")
+
+    def test_snapshot_and_move_ignore_the_rule(self):
+        app = self._app(setdate_task(project_id="work"), setdate_task("in", project_id="inbox"))
+        snap = app.snapshot()
+        assert _find(snap, "in")["due_date"] is None
+        assert [i.id for i in app._items()] == ["in"]
+        app.move("in", "2026-11-18")
+        assert app.services.client.tasks["in"]["labels"] == ["setdate"]
