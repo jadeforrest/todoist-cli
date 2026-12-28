@@ -10,8 +10,8 @@ Setup, commands and layout are in README.md. Use the local `.venv/`.
   reaching the real API.
 - `.venv/bin/python tools/mutate.py` — hand-written targeted mutants (`tools/mutants.toml`),
   seconds; add mutants as you write logic. `tools/swift_mutate.py` does the same for `todone/`.
-- `scripts/mutation.sh` — whole-file mutmut run. **Slow pass**: run after the merge, never
-  ahead of a commit.
+- `scripts/mutation.sh` — whole-file mutmut run. Runs nightly on main (`klod nightly`),
+  never ahead of a commit.
 
 ## Todone app rebuild
 
