@@ -1,0 +1,125 @@
+# Moving logic from Python to Swift
+
+The logic in `todoist_cli/` is moving to `todone/Sources/TodoistEngine`, so that an iPhone app can share it with the
+Mac app and the `todoist` command. It moves one small piece at a time, behind the same Python functions. This is a
+[strangler fig](https://martinfowler.com/bliki/StranglerFigApplication.html): the old code stays in use while the new
+code replaces it from the inside.
+
+`todoist_cli/engine.py` is the bridge. It builds and runs `todoist-engine`, and sends it one line of JSON per call.
+
+The worked example is commit `57f96a9`, which moved `due_edit.py`. Read it before your first move.
+
+## Rules
+
+1. **One live copy.** Delete the Python logic in the same change that adds the Swift. Never leave both.
+2. **The Python function stays**, with the same name, arguments, return type and exceptions. Callers don't change.
+3. **Existing tests pass unedited.** They are what proves the move. If one has to change, stop: either the behaviour
+   changed or the piece is the wrong shape to move yet.
+4. **No behaviour changes**, not even fixes. If you find a bug, move it as it is and report it.
+5. **Pure logic only, for now.** Files, the network, `gog` and the terminal stay in Python.
+
+## Choosing a piece
+
+Start with functions that call no other Python logic. A piece brings along whatever it calls, so look first:
+`due_edit` needed `planner.recurrence_writable`, which had to move with it.
+
+Good pieces take and return text, numbers, dates and flags, and have tests that patch nothing. Do these at the desk
+with Jade, not as a Klod job, until there is an example to copy:
+
+- functions that take or return the planner's objects (`Item`, `PlanResult`, `PlanConfig`)
+- anything whose tests replace Python internals (`client.py`, `cli.py`, `tracker.py`)
+
+## Steps
+
+1. **Run the piece's tests** and note which files they are in. If a branch has no test, add one against the Python first,
+   in its own commit.
+2. **Write the Swift** in `TodoistEngine`, in a file named for the subject, not the Python module. Reuse `Day`
+   (dates) and `Text.swift` (words, numbers, quoting). No UI, no `Process`, no third-party packages. Move the comments that
+   say why.
+3. **Add a method** to `Engine.standard` in `Methods.swift`, named `subject.verb`. Dates cross as `YYYY-MM-DD`. Return
+   `orNull(...)` for an optional string.
+4. **For an answer the caller handles as an exception**, throw `Refusal(kind:message:)`. Any other error means a bug.
+5. **Turn the Python function into a wrapper** and delete what it no longer uses:
+
+   ```python
+   def plan(task: dict, text: str, today: date) -> DueEdit:
+       try:
+           edit = engine.call("due_edit.plan", {"text": text, "today": today.isoformat(), ...})
+       except engine.EngineRefusal as refusal:
+           raise DueEditError(str(refusal)) from None
+       return DueEdit(...)
+   ```
+
+6. **Compare old and new on random input** (below). Fix every difference, or explain it in the commit message.
+7. **Test what Python gave for free.** `date`, `re`, `str.split` and integers of any size came with guarantees that
+   hand-written Swift doesn't have. Put these tests in a new Python file that compares with Python's own library, as
+   `tests/test_due_text_calendar.py` does.
+8. **Point `tools/mutants.toml` at the Swift** for any mutant whose Python text is gone.
+9. **Run the checks:**
+
+   ```bash
+   .venv/bin/python tools/dupes.py --base main
+   .venv/bin/python tools/crap.py --base main --always-run
+   .venv/bin/python tools/swift_mutate.py --pytest tests/test_THIS.py --since main
+   ```
+
+   The last one plants bugs in the new Swift. Every survivor needs a test, or a comment at the code saying why it can't
+   be caught.
+10. **Update "Moved so far"** at the end of this page, and say in the final message that Todone needs a rebuild.
+
+There is no build step: the first call after the Swift changes rebuilds the engine, in about 5 seconds.
+
+## Comparing old and new
+
+Run this as a throwaway script; don't commit it. Build the input from words the function knows, since plain random text
+rarely gets past the first `if`.
+
+```python
+import subprocess, sys, types
+from hypothesis import given, settings, strategies as st
+
+def before(module, revision="main"):
+    """todoist_cli.<module> as it was at `revision`."""
+    source = subprocess.run(["git", "show", f"{revision}:todoist_cli/{module}.py"],
+                            capture_output=True, text=True, check=True).stdout
+    old = types.ModuleType(f"todoist_cli.{module}_before")
+    old.__package__ = "todoist_cli"
+    sys.modules[old.__name__] = old
+    exec(compile(source, f"{module}_before.py", "exec"), old.__dict__)
+    return old
+
+from todoist_cli import planner as new
+old = before("planner")
+words = st.sampled_from(["every", "every!", "other", "mon", "month", "last", "day", "3", "15th", ",", "  "])
+text = st.lists(words, max_size=6).map(" ".join) | st.text(max_size=12)
+
+@settings(max_examples=15000, deadline=None, database=None)
+@given(text)
+def same(value):
+    assert old.recurrence_writable(value) == new.recurrence_writable(value)
+
+same()
+```
+
+## The Python tests stay
+
+Once a piece has moved, its Python tests are the tests of the Swift: there are no Swift ones for it. Keep them until its
+Python wrapper is deleted, which happens at the end, when the `todoist` command itself is in Swift. Then each test moves to
+Swift, or runs against the finished command. A test can go sooner only if removing it leaves every planted bug still caught.
+
+## When to stop and ask
+
+- An existing test needs editing.
+- Old and new differ, and it isn't clear which is right.
+- The piece pulls in much more than expected, or needs a file, the network or the calendar.
+- The bridge itself (`engine.py`, `Engine.swift`) needs to change.
+
+## Moved so far
+
+| Python | Swift | Tests | When |
+|---|---|---|---|
+| `due_edit` | `DueEdit.swift`, `DueText.swift` | `test_due_edit.py`, `test_due_text_calendar.py` | 2026-12-28 |
+| `planner.recurrence_writable` | `Recurrence.swift` | `test_planner.py`, `test_due_text_calendar.py` | 2026-12-28 |
+
+Next, in the planner: the functions that read and write task sizes and durations (`title_size_minutes`, `with_size_hint`,
+`parse_size`, `format_minutes`, `parse_minutes`).

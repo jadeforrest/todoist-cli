@@ -22,21 +22,15 @@ Setup, commands and layout are in README.md. Use the local `.venv/`.
 
 ## Logic moving to Swift
 
-The logic in `todoist_cli/` is moving to `todone/Sources/TodoistEngine` one piece at a time (plan:
-`~/Developer/projects/todone-iphone.md`). `todoist_cli/engine.py` is the bridge: it builds and runs
-`todoist-engine` and exchanges one JSON line per call.
+The logic in `todoist_cli/` is moving to `todone/Sources/TodoistEngine`, one piece at a time, behind the same Python
+functions. **Before moving anything, or changing a function that calls `engine.call`, read
+[docs/moving-to-swift.md](docs/moving-to-swift.md).** It has the steps, the checks and when to stop.
 
-- To move a function: add a method to `Engine.standard`, make the Python function a wrapper around
-  `engine.call`, and delete its Python logic in the same change. Raise a Swift `Refusal` for an answer the
-  caller handles, and turn its `kind` back into the Python exception in the wrapper.
-- The function's existing Python tests must pass **unedited**. Don't port them in the same change.
-- No build step to remember: the first call after the Swift source changes rebuilds it (seconds), and
-  builds are kept in `todone/.engine/` (gitignored). `TODOIST_ENGINE` runs a particular build instead.
-
-- `tools/mutants.toml` can target the Swift files too; `tools/mutate.py` rebuilds the engine for those.
-  mutmut can't, so its nightly score for a moved file covers only the Python wrapper; use
-  `tools/swift_mutate.py --pytest` for the Swift.
-- Moved so far: `due_edit` and `planner.recurrence_writable` (2026-12-28). The baseline below predates that.
+- A Python function that calls `engine.call` has its logic in Swift. Change it there, not in Python.
+- Don't delete or port the Python tests of moved logic: they are the only tests the Swift has.
+- New pure logic goes in Swift only when it belongs to a piece that has moved.
+- mutmut scores only the Python wrapper of a moved piece; `tools/swift_mutate.py --pytest` tests the Swift. The
+  baseline below predates the first move.
 
 ## Todone app rebuild
 
