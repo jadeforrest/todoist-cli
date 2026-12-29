@@ -104,6 +104,19 @@ class TestTouched:
         (repo / "todoist_cli/a.py").write_text("one\ntwo\nfour\n")
         assert crap.touched_since("HEAD", repo) == {"todoist_cli/a.py": {2}}
 
+    def test_what_the_base_gained_since_is_not_this_change(self, repo):
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=repo, check=True,
+                           capture_output=True)
+        git("branch", "base")
+        (repo / "todoist_cli/a.py").write_text("one\ntwo\nthree\nFOUR\n")
+        git("commit", "-qam", "mine")
+        git("checkout", "-q", "base")
+        (repo / "todoist_cli/gone.py").write_text("theirs\n")
+        git("commit", "-qam", "theirs")
+        git("checkout", "-q", "-")
+        assert crap.touched_since("base", repo) == {"todoist_cli/a.py": {4}}
+
     def test_source_files_are_the_code_that_exists(self, repo):
         (repo / "todoist_cli/gone.py").unlink()
         (repo / "todoist_cli/new.py").write_text("x\n")

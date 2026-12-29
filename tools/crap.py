@@ -139,8 +139,11 @@ def git(*args: str, repo: Path = REPO) -> str:
 
 
 def touched_since(base: str, repo: Path = REPO) -> dict[str, set[int] | None]:
-    """Touched lines per file since `base`; None for a file git doesn't track yet, meaning all of it."""
-    diff = git("diff", "-U0", "--no-color", "--no-ext-diff", "--dst-prefix=b/", base, repo=repo)
+    """Touched lines per file since `base`; None for a file git doesn't track yet, meaning all of it.
+
+    Counted from where this branch left `base`, so what `base` gained since isn't taken for this change."""
+    left = git("merge-base", base, "HEAD", repo=repo).strip()
+    diff = git("diff", "-U0", "--no-color", "--no-ext-diff", "--dst-prefix=b/", left, repo=repo)
     new = git("ls-files", "-z", "--others", "--exclude-standard", repo=repo)
     return {**changed_lines(diff, deletions=True), **dict.fromkeys(filter(None, new.split("\0")))}
 
