@@ -17,6 +17,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import engine
+
 WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday"]
 
 _DEFAULT_WORKING_HOURS = {"default": {"start": "09:00", "end": "17:00"}}
@@ -218,42 +220,11 @@ def is_crm_owned(task: dict, env=os.environ) -> bool:
     """Whether `crm todo-sync` owns this task, so no planner may date or relabel it."""
     return _has_label(task, crm_label(env))
 
-# Rules whose occurrences are anchored to the calendar (a weekday, a day of the
-# month, a month name), so a moved occurrence snaps back to the pattern once
-# completed. See docs/recurring-tasks.md for the observed API behavior.
-# Names are spelled out rather than prefix-matched: "mon" must not match "month".
-_ANCHORED_RULE_RE = re.compile(
-    r"\b(mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday"
-    r"|fri|friday|sat|saturday|sun|sunday|weekdays?|workdays?|weekends?"
-    r"|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august"
-    r"|sep|sept|september|oct|october|nov|november|dec|december)\b"
-    r"|\b\d+(st|nd|rd|th)\b|\blast day\b",
-    re.IGNORECASE,
-)
-# An explicit interval ("every 3 days", "every other mon") counts from the
-# current due date, so moving it would shift every later occurrence.
-_INTERVAL_RULE_RE = re.compile(r"\bevery (\d+ |other )", re.IGNORECASE)
-_DAILY_RULE_RE = re.compile(r"^\s*(every day|daily)\s*$", re.IGNORECASE)
-
 
 def recurrence_writable(rule: str | None) -> bool:
     """Whether one occurrence of `rule` can be moved in Todoist without shifting
-    the occurrences after it.
-
-    `every!` counts from completion, a daily rule has no cadence to shift, and an
-    anchored rule snaps back to its pattern. Any other `every` rule counts from
-    the current due date, so moving it would drift the whole series — and an
-    unrecognised rule is treated the same way, since leaving the date alone is
-    the move that can't do damage.
-    """
-    if not rule:
-        return False
-    text = rule.strip().lower()
-    if text.startswith("every!") or _DAILY_RULE_RE.match(text):
-        return True
-    if _INTERVAL_RULE_RE.search(text):
-        return False
-    return bool(_ANCHORED_RULE_RE.search(text))
+    the occurrences after it. Recurrence.swift has the rules and the reasons."""
+    return engine.call("recurrence.is_writable", {"rule": rule or ""})
 
 
 @dataclass

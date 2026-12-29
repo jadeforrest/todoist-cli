@@ -394,15 +394,15 @@ new = "self.priority - (1.5 if self.soft_recurring else 0),"
 label = "sort: a full-point-plus bonus lets a recurring P2 beat a P1"
 
 [[mutant]]
-file = "todoist_cli/planner.py"
-old = "    if _INTERVAL_RULE_RE.search(text):\n        return False"
-new = "    if False:\n        return False"
+file = "todone/Sources/TodoistEngine/Recurrence.swift"
+old = "if pairs.contains(where: isInterval) { return false }"
+new = "if false { return false }"
 label = "writable: interval rules no longer plan-only (every other mon would drift)"
 
 [[mutant]]
-file = "todoist_cli/planner.py"
-old = 'if text.startswith("every!") or _DAILY_RULE_RE.match(text):'
-new = 'if text.startswith("every") or _DAILY_RULE_RE.match(text):'
+file = "todone/Sources/TodoistEngine/Recurrence.swift"
+old = "text.hasPrefix(\"every!\")"
+new = "text.hasPrefix(\"every\")"
 label = "writable: every rule treated like every!"
 
 [[mutant]]
@@ -731,57 +731,57 @@ label = "move: draft keeps stale dates for a @fixed task written mid-plan"
 # --- due_edit: a typed date on a recurring task keeps the rule
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if not due.get(\"is_recurring\") or is_rule(text) or is_no_date(text):"
-new = "    if True:"
+file = "todone/Sources/TodoistEngine/DueEdit.swift"
+old = "        if !due.isRecurring || DueText.isRule(text) || DueText.isNoDate(text) { return .asTyped(text) }"
+new = "        if true { return .asTyped(text) }"
 label = "due_edit.plan: always pass text through (the Dec 4 bug: rule replaced by a date)"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if not due.get(\"is_recurring\") or is_rule(text) or is_no_date(text):"
-new = "    if not due.get(\"is_recurring\") or is_no_date(text):"
+file = "todone/Sources/TodoistEngine/DueEdit.swift"
+old = "        if !due.isRecurring || DueText.isRule(text) || DueText.isNoDate(text) { return .asTyped(text) }"
+new = "        if !due.isRecurring || DueText.isNoDate(text) { return .asTyped(text) }"
 label = "due_edit.plan: a new rule is treated as a date"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if not due.get(\"is_recurring\") or is_rule(text) or is_no_date(text):"
-new = "    if not due.get(\"is_recurring\") or is_rule(text):"
+file = "todone/Sources/TodoistEngine/DueEdit.swift"
+old = "        if !due.isRecurring || DueText.isRule(text) || DueText.isNoDate(text) { return .asTyped(text) }"
+new = "        if !due.isRecurring || DueText.isRule(text) { return .asTyped(text) }"
 label = "due_edit.plan: 'no date' on a recurring task refused instead of clearing"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if not planner.recurrence_writable(rule):"
-new = "    if False:"
+file = "todone/Sources/TodoistEngine/DueEdit.swift"
+old = "if !Recurrence.isWritable(due.rule) {"
+new = "if false {"
 label = "due_edit.plan: drifting rule moved (shifts the whole series)"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if due.get(\"datetime\"):"
-new = "    if False:"
+file = "todone/Sources/TodoistEngine/DueEdit.swift"
+old = "if due.hasTime {"
+new = "if false {"
 label = "due_edit.plan: timed rule moved (drops the time of day)"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if target < today:"
-new = "    if target <= today:"
+file = "todone/Sources/TodoistEngine/DueEdit.swift"
+old = "if target < today {"
+new = "if target <= today {"
 label = "due_edit.plan: < -> <= today ('today' refused)"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "        return today + timedelta(days=ahead) if ahead else None"
-new = "        return today + timedelta(days=ahead or 7)"
+file = "todone/Sources/TodoistEngine/DueText.swift"
+old = "return ahead == 0 ? nil : today.adding(days: ahead)"
+new = "return today.adding(days: ahead == 0 ? 7 : ahead)"
 label = "occurrence_date: today's weekday read as next week instead of refused"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "    if this_year is not None and this_year >= today:"
-new = "    if this_year is not None and this_year > today:"
+file = "todone/Sources/TodoistEngine/DueText.swift"
+old = "thisYear >= today {"
+new = "thisYear > today {"
 label = "occurrence_date: month-day equal to today pushed to next year"
 
 [[mutant]]
-file = "todoist_cli/due_edit.py"
-old = "        return today + timedelta(days=n * 7 if m.group(2).startswith(\"week\") else n)"
-new = "        return today + timedelta(days=n)"
+file = "todone/Sources/TodoistEngine/DueText.swift"
+old = "today.adding(days: count * perUnit)"
+new = "today.adding(days: count)"
 label = "occurrence_date: 'in N weeks' read as days"
 
 [[mutant]]

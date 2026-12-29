@@ -26,6 +26,10 @@ The logic in `todoist_cli/` is moving to `todone/Sources/TodoistEngine` one piec
 - No build step to remember: the first call after the Swift source changes rebuilds it (seconds), and
   builds are kept in `todone/.engine/` (gitignored). `TODOIST_ENGINE` runs a particular build instead.
 
+- `tools/mutants.toml` can target the Swift files too; `tools/mutate.py` rebuilds the engine for those.
+  mutmut can't, so its nightly score for a moved file covers only the Python wrapper.
+- Moved so far: `due_edit` and `planner.recurrence_writable` (2026-12-28). The baseline below predates that.
+
 ## Todone app rebuild
 
 When you finish work that changes `todone/Sources/**` or `todone/build-app.sh`, rebuild the app

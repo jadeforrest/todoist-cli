@@ -20,9 +20,6 @@ public struct Refusal: Error, Equatable {
 public struct Engine {
     public typealias Method = ([String: Any]) throws -> Any
 
-    /// Every method Python can call. `echo` returns its params: it checks that values survive the trip.
-    public static let standard = Engine(methods: ["echo": { $0 }])
-
     private let methods: [String: Method]
 
     public init(methods: [String: Method]) {

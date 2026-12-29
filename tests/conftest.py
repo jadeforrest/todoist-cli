@@ -43,6 +43,15 @@ def _guarded_connect(self, address):
 socket.socket.connect = _guarded_connect
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _swift_engine_is_built():
+    # The first call after a source change builds the engine, which takes far longer than the time
+    # hypothesis allows one example. Do it here, so whichever test runs first doesn't fail for it.
+    from todoist_cli import engine
+
+    engine.call("echo", {})
+
+
 @pytest.fixture(autouse=True)
 def _no_crm_label_override(monkeypatch):
     # The CRM label is read from the environment; never let the developer's own

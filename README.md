@@ -15,7 +15,7 @@ It also has the everyday commands: `create`, `list`, `update`, `search`, `filter
 | What | Needed for | Notes |
 |---|---|---|
 | Python 3.11+ | everything | Tested on 3.11, 3.12 and 3.14. |
-| macOS or Linux | `start`, `log` | The timer and the arrow-key picker use POSIX terminal APIs. Windows isn't supported. |
+| macOS 14+ with the Swift toolchain | everything | `xcode-select --install`. See [Why it needs a Mac](#why-it-needs-a-mac). |
 | A Todoist account and API token | all commands except `log` | Uses Todoist API v1. |
 | [`gog`](#install), signed in to a Google account with Calendar access | `plan`, `start`, `log` | Reads free/busy and creates events. Developed against gog 0.12. |
 | `$VISUAL` or `$EDITOR` | `plan`'s `e` option | Falls back to `vi`. |
@@ -32,11 +32,26 @@ Development only (`pip install -e '.[dev]'`): `pytest` and `hypothesis`.
 
 ## Install
 
+Install it from a clone, and keep the clone: the command runs from it.
+
 ```bash
-pipx install git+https://github.com/jadeforrest/todoist-cli.git
+git clone https://github.com/jadeforrest/todoist-cli.git
+cd todoist-cli
+python3 -m venv .venv && .venv/bin/pip install -e .
+ln -s "$PWD/.venv/bin/todoist" "$PWD/.venv/bin/gog-reauth" ~/.local/bin/   # or any directory on your PATH
 ```
 
-That installs `todoist`, plus `gog-reauth`, a helper that re-authorizes your Google account. From a clone, `pipx install .` (or `pip install .` inside a virtualenv) works too.
+That installs `todoist`, plus `gog-reauth`, a helper that re-authorizes your Google account.
+
+### Why it needs a Mac
+
+The logic is moving from Python to Swift, one piece at a time, so that an iPhone app can share it. The Python calls the moved pieces through a small Swift program, which it builds from the clone's source on first use and again after an update. That first run takes longer and says so.
+
+Because of that, Linux and installing straight from GitHub (`pipx install git+https://...`) are no longer supported. The last version that worked that way is commit [`150fa00`](https://github.com/jadeforrest/todoist-cli/tree/150fa00):
+
+```bash
+pipx install git+https://github.com/jadeforrest/todoist-cli.git@150fa00
+```
 
 `plan`, `start` and `log` talk to Google Calendar through `gog`, a Google Workspace CLI. The other commands only need Todoist.
 
