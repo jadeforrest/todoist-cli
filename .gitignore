@@ -8,7 +8,7 @@ dist/
 build/
 .pytest_cache/
 .hypothesis/
-.coverage
+.coverage*
 .DS_Store
 .claude/
 *~

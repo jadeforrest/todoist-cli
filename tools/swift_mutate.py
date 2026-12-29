@@ -20,10 +20,16 @@ It edits the package's files IN PLACE and restores each one after its run
 (also on Ctrl-C). Run it in a separate worktree, not in a checkout you're
 editing; a full run takes a while (see `--list` for the count first).
 
+With --pytest the Python suite is the judge instead, for logic that has moved to
+TodoistEngine and is still tested from Python. That edits throwaway copies, never
+this checkout, and tests --jobs mutants at a time.
+
     .venv/bin/python tools/swift_mutate.py --list
     .venv/bin/python tools/swift_mutate.py --since HEAD~1          # only changed lines
     .venv/bin/python tools/swift_mutate.py --filter QuickAdd --report out.json
     .venv/bin/python tools/swift_mutate.py --rerun out.json             # just its survivors
+
+    .venv/bin/python tools/swift_mutate.py --pytest tests/test_due_edit.py --filter DueEdit
 
 Exits non-zero if any mutant survives.
 """
@@ -32,16 +38,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import queue
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_PACKAGE = REPO / "todone"
 DEFAULT_SOURCES = "Sources/TodoneCore"
+ENGINE_SOURCES = "Sources/TodoistEngine"
+NOT_COPIED = shutil.ignore_patterns(".venv", ".git", "__pycache__", ".hypothesis", "reports", ".build", "Todone.app",
+                                    "build", "*.egg-info")
 
 
 # ---------------------------------------------------------------------------
@@ -184,8 +199,10 @@ def find_mutants(src: str, file: str = "") -> list[Mutant]:
 # ---------------------------------------------------------------------------
 
 
-def changed_lines(diff: str) -> dict[str, set[int]]:
-    """Lines added or changed per file, from `git diff -U0` output (new-side numbers)."""
+def changed_lines(diff: str, deletions: bool = False) -> dict[str, set[int]]:
+    """Lines added or changed per file, from `git diff -U0` output (new-side numbers).
+
+    With `deletions`, a hunk that only removes lines counts as the line it closed up on."""
     lines: dict[str, set[int]] = {}
     current = None
     for row in diff.splitlines():
@@ -195,6 +212,7 @@ def changed_lines(diff: str) -> dict[str, set[int]]:
         elif row.startswith("@@") and current:
             m = re.search(r"\+(\d+)(?:,(\d+))?", row)
             start, count = int(m.group(1)), int(m.group(2) or "1")
+            count = max(count, 1) if deletions else count
             lines.setdefault(current, set()).update(range(start, start + count))
     return lines
 
@@ -239,14 +257,33 @@ def test(package: Path, timeout: float) -> subprocess.CompletedProcess | None:
         return None
 
 
-def run_mutant(package: Path, mutant: Mutant, timeout: float) -> str:
+def engine_build(package: Path) -> subprocess.CompletedProcess:
+    """Build the engine the way its first caller would."""
+    return subprocess.run([sys.executable, "-c", "from todoist_cli import engine; engine.find_program()"],
+                          cwd=package.parent, capture_output=True, text=True)
+
+
+def pytest_judge(tests: list[str]) -> Callable[[Path, float], subprocess.CompletedProcess | None]:
+    """Like `test`, but runs these Python tests in the copy of the repo that holds the package."""
+    def run(package: Path, timeout: float) -> subprocess.CompletedProcess | None:
+        try:
+            return subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests],
+                                  cwd=package.parent, capture_output=True, text=True, timeout=timeout,
+                                  env={**os.environ, "HYPOTHESIS_PROFILE": "mutation"})
+        except subprocess.TimeoutExpired:
+            return None
+    return run
+
+
+def run_mutant(package: Path, mutant: Mutant, timeout: float, build_it=None, run_tests=None) -> str:
+    """The outcome of the suite with this mutant in place; `build` and `test` unless told otherwise."""
     path = package / mutant.file
     original = path.read_text()
     try:
         path.write_text(mutant.apply(original))
-        if build(package).returncode != 0:
+        if (build_it or build)(package).returncode != 0:
             return "UNVIABLE"
-        result = test(package, timeout)
+        result = (run_tests or test)(package, timeout)
         return "KILLED" if result is None or result.returncode != 0 else "SURVIVED"
     finally:
         path.write_text(original)
@@ -260,15 +297,15 @@ def survivors_of(report: Path, mutants: list[Mutant]) -> list[Mutant]:
     return [m for m in mutants if (m.file, m.start, m.original, m.replacement) in keys]
 
 
-def baseline_timeout(package: Path) -> float | None:
+def baseline_timeout(package: Path, build_it=None, run_tests=None) -> float | None:
     """Build and test the unmutated package; the per-mutant timeout (ten times the
     baseline, at least a minute), or None when the baseline already fails, since
     then every mutant would "die" for the wrong reason."""
-    if build(package).returncode != 0:
+    if (build_it or build)(package).returncode != 0:
         print("Baseline build fails — fix that first.", file=sys.stderr)
         return None
     started = time.monotonic()
-    result = test(package, timeout=600)
+    result = (run_tests or test)(package, 600)
     if result is None or result.returncode != 0:
         print("Baseline suite fails before any mutation — fix that first.", file=sys.stderr)
         return None
@@ -295,19 +332,69 @@ def summarize(results: list[dict]) -> int:
     return 1 if counts["SURVIVED"] else 0
 
 
+def record(results: list[dict], total: int, mutant: Mutant, outcome: str) -> None:
+    results.append({**asdict(mutant), "outcome": outcome})
+    print(f"[{len(results)}/{total}] {outcome:<9} {mutant.where}  "
+          f"{mutant.original.strip()!r} -> {mutant.replacement.strip()!r}", flush=True)
+
+
+def run_in_place(package: Path, mutants: list[Mutant]) -> list[dict] | None:
+    """Judge each mutant with `swift test`; None when the suite fails without one."""
+    timeout = baseline_timeout(package)
+    if timeout is None:
+        return None
+    results: list[dict] = []
+    for mutant in mutants:
+        record(results, len(mutants), mutant, run_mutant(package, mutant, timeout))
+    return results
+
+
+def run_in_copies(package: Path, mutants: list[Mutant], tests: list[str], jobs: int) -> list[dict] | None:
+    """Judge each mutant with these Python tests, in `jobs` copies of the repo at once;
+    None when they fail without one."""
+    judge = pytest_judge(tests)
+    results: list[dict] = []
+    with tempfile.TemporaryDirectory(prefix="swift-mutate-") as scratch:
+        copies: queue.Queue[Path] = queue.Queue()
+        for n in range(min(jobs, len(mutants))):
+            copy = Path(scratch) / str(n)
+            shutil.copytree(package.parent, copy, ignore=NOT_COPIED)
+            copies.put(copy / package.name)
+        timeout = baseline_timeout(copies.queue[0], engine_build, judge)
+        if timeout is None:
+            return None
+
+        def run(mutant: Mutant) -> str:
+            copy = copies.get()
+            try:
+                return run_mutant(copy, mutant, timeout, engine_build, judge)
+            finally:
+                copies.put(copy)
+        with ThreadPoolExecutor(jobs) as pool:
+            for mutant, outcome in zip(mutants, pool.map(run, mutants)):
+                record(results, len(mutants), mutant, outcome)
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--package", type=Path, default=DEFAULT_PACKAGE, help="the Swift package to mutate")
-    parser.add_argument("--sources", default=DEFAULT_SOURCES, help="source directory inside the package")
+    parser.add_argument("--sources", help=f"source directory inside the package (default {DEFAULT_SOURCES},"
+                        f" or {ENGINE_SOURCES} with --pytest)")
     parser.add_argument("--since", help="only mutate lines changed since this git revision")
     parser.add_argument("--filter", help="only files whose path contains this")
     parser.add_argument("--list", action="store_true", help="print the mutants and stop")
     parser.add_argument("--report", type=Path, help="write every result as JSON here")
     parser.add_argument("--rerun", type=Path, help="only the survivors in this earlier --report")
+    parser.add_argument("--pytest", nargs="*", metavar="TEST",
+                        help="judge with these Python tests (none named: all of them) instead of swift test")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("KLOD_JOBS") or 4),
+                        help="mutants to test at once with --pytest (default $KLOD_JOBS, else 4)")
     args = parser.parse_args(argv)
 
     package = args.package.resolve()
-    mutants = collect(package, args.sources, args.since, args.filter)
+    sources = args.sources or (DEFAULT_SOURCES if args.pytest is None else ENGINE_SOURCES)
+    mutants = collect(package, sources, args.since, args.filter)
     if args.rerun:
         mutants = survivors_of(args.rerun, mutants)
     if args.list:
@@ -316,16 +403,12 @@ def main(argv: list[str] | None = None) -> int:
     if not mutants:
         print("No mutants to run.", file=sys.stderr)
         return 1
-    timeout = baseline_timeout(package)
-    if timeout is None:
+    if args.pytest is None:
+        results = run_in_place(package, mutants)
+    else:
+        results = run_in_copies(package, mutants, args.pytest, args.jobs)
+    if results is None:
         return 1
-
-    results = []
-    for index, mutant in enumerate(mutants, 1):
-        outcome = run_mutant(package, mutant, timeout)
-        results.append({**asdict(mutant), "outcome": outcome})
-        print(f"[{index}/{len(mutants)}] {outcome:<9} {mutant.where}  "
-              f"{mutant.original.strip()!r} -> {mutant.replacement.strip()!r}", flush=True)
     if args.report:
         args.report.write_text(json.dumps(results, indent=1))
     return summarize(results)

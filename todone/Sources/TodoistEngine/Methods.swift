@@ -14,7 +14,7 @@ extension Engine {
         "due_text.is_rule": { DueText.isRule(try string("text", in: $0)) },
         "due_text.is_no_date": { DueText.isNoDate(try string("text", in: $0)) },
         "due_text.occurrence": {
-            DueText.occurrence(try string("text", in: $0), today: try day("today", in: $0))?.iso ?? NSNull()
+            orNull(DueText.occurrence(try string("text", in: $0), today: try day("today", in: $0))?.iso)
         },
         "due_edit.plan": { params in
             let due = DueEdit.Due(isRecurring: try bool("is_recurring", in: params), rule: try string("rule", in: params),
@@ -25,6 +25,11 @@ extension Engine {
             }
         },
     ])
+
+    private static func orNull(_ value: String?) -> Any {
+        if let value { return value }
+        return NSNull()
+    }
 
     private static func string(_ name: String, in params: [String: Any]) throws -> String {
         guard let value = params[name] as? String else { throw BadParam(name: name) }

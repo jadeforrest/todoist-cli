@@ -1,0 +1,11 @@
+{
+  "format": ["python", "swift"],
+  "minLines": 5,
+  "minTokens": 50,
+  "maxLines": 20000,
+  "maxSize": "2mb",
+  "gitignore": true,
+  "ignore": ["**/.venv/**", "**/.build/**", "**/.engine/**", "**/reports/**", "**/build/**", "**/.claude/**"],
+  "reporters": ["json"],
+  "silent": true
+}

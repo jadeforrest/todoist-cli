@@ -317,6 +317,8 @@ The offer only appears in an interactive terminal. A cron or launchd run prints 
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/python -m pytest
 .venv/bin/python tools/mutate.py          # targeted mutation tests; see tools/mutants.toml
+.venv/bin/python tools/crap.py            # complexity against coverage, for the functions you changed
+.venv/bin/python tools/dupes.py           # duplicated code your change adds (needs Node)
 scripts/mutation.sh                       # whole-file mutmut run (slow; see CLAUDE.md)
 ```
 

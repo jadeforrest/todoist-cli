@@ -271,3 +271,60 @@ def test_main_rerun_with_nothing_left(tmp_path):
     report = tmp_path / "r.json"
     report.write_text("[]")
     assert sm.main(["--package", str(pkg), "--sources", "Sources/Core", "--rerun", str(report)]) == 1
+
+
+def test_a_deletion_can_count_as_a_change():
+    diff = "+++ b/A.swift\n@@ -3,2 +2,0 @@\n-gone\n-gone\n"
+    assert sm.changed_lines(diff, deletions=True) == {"A.swift": {2}}
+
+
+class TestPytestJudge:
+    """--pytest: throwaway copies of the repo, judged by Python tests."""
+
+    @pytest.fixture
+    def repo(self, tmp_path, monkeypatch):
+        package = tmp_path / "repo" / "todone"
+        source = package / "Sources/TodoistEngine/A.swift"
+        source.parent.mkdir(parents=True)
+        source.write_text("a == b && c < d")
+        (package / ".build").mkdir()
+        monkeypatch.setattr(sm, "engine_build", lambda p: subprocess.CompletedProcess([], 0))
+        return package
+
+    def test_survivors_and_an_untouched_checkout(self, repo, monkeypatch, capsys):
+        seen = []
+
+        def judge(tests):
+            def run(package, timeout):
+                assert package != repo and not (package / ".build").exists()
+                text = (package / "Sources/TodoistEngine/A.swift").read_text()
+                seen.append((tuple(tests), text))
+                return subprocess.CompletedProcess([], 1 if "!=" in text or "||" in text else 0)
+            return run
+        monkeypatch.setattr(sm, "pytest_judge", judge)
+        assert sm.main(["--package", str(repo), "--pytest", "tests/test_a.py", "--jobs", "2"]) == 1
+        assert "2/3 viable mutants killed" in capsys.readouterr().out
+        assert (repo / "Sources/TodoistEngine/A.swift").read_text() == "a == b && c < d"
+        # The baseline, then one spot changed in each: no copy keeps an earlier mutant.
+        assert sorted(seen) == sorted((("tests/test_a.py",), t) for t in (
+            "a == b && c < d", "a != b && c < d", "a == b || c < d", "a == b && c <= d"))
+
+    def test_tests_that_already_fail_stop_the_run(self, repo, monkeypatch):
+        monkeypatch.setattr(sm, "pytest_judge", lambda tests: lambda p, t: subprocess.CompletedProcess([], 1))
+        assert sm.main(["--package", str(repo), "--pytest"]) == 1
+
+    def test_commands_run_in_the_copy(self, tmp_path, monkeypatch):
+        calls = []
+
+        def fake_run(cmd, cwd, capture_output, text, timeout=None, env=None):
+            calls.append((cmd, cwd))
+            if timeout == 0.01:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return subprocess.CompletedProcess(cmd, 0)
+        monkeypatch.setattr(sm.subprocess, "run", fake_run)
+        assert sm.engine_build(tmp_path / "todone").returncode == 0
+        judge = sm.pytest_judge(["tests/test_a.py"])
+        assert judge(tmp_path / "todone", 5).returncode == 0
+        assert judge(tmp_path / "todone", 0.01) is None
+        assert {cwd for _, cwd in calls} == {tmp_path}
+        assert calls[1][0][-1] == "tests/test_a.py"

@@ -10,6 +10,11 @@ Setup, commands and layout are in README.md. Use the local `.venv/`.
   reaching the real API.
 - `.venv/bin/python tools/mutate.py` — hand-written targeted mutants (`tools/mutants.toml`),
   seconds; add mutants as you write logic. `tools/swift_mutate.py` does the same for `todone/`.
+- `.venv/bin/python tools/crap.py` — CRAP for the Python and Swift functions you touched (~20s; it runs
+  both suites). `--base main` for a whole branch. Swift reached only from the Python tests counts.
+- `.venv/bin/python tools/dupes.py` — clones your change adds, in Python and Swift (seconds; needs Node).
+- `.venv/bin/python tools/swift_mutate.py --pytest tests/test_X.py --filter FILE` — plants bugs in moved
+  Swift and checks that the Python tests catch them, in throwaway copies. Run it on each piece you move.
 - `scripts/mutation.sh` — whole-file mutmut run. Runs nightly on main (`klod nightly`),
   never ahead of a commit.
 
@@ -27,7 +32,8 @@ The logic in `todoist_cli/` is moving to `todone/Sources/TodoistEngine` one piec
   builds are kept in `todone/.engine/` (gitignored). `TODOIST_ENGINE` runs a particular build instead.
 
 - `tools/mutants.toml` can target the Swift files too; `tools/mutate.py` rebuilds the engine for those.
-  mutmut can't, so its nightly score for a moved file covers only the Python wrapper.
+  mutmut can't, so its nightly score for a moved file covers only the Python wrapper; use
+  `tools/swift_mutate.py --pytest` for the Swift.
 - Moved so far: `due_edit` and `planner.recurrence_writable` (2026-12-28). The baseline below predates that.
 
 ## Todone app rebuild

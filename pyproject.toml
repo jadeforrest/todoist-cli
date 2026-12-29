@@ -20,7 +20,7 @@ dependencies = [
 Homepage = "https://github.com/jadeforrest/todoist-cli"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0", "hypothesis>=6.100.0", "mutmut>=3.9,<4"]
+dev = ["pytest>=8.0.0", "hypothesis>=6.100.0", "mutmut>=3.9,<4", "coverage>=7.6", "lizard>=1.24"]
 
 [project.scripts]
 todoist = "todoist_cli.cli:main"
@@ -70,9 +70,12 @@ only_mutate = [
     "todoist_cli/schedule.py",
 ]
 pytest_add_cli_args_test_selection = ["tests/"]
-# The Swift-mutator tests shell out to tools/ and test a tool, not this logic. The engine tests build
+# The tests of tools/ need its files, which mutmut's copy lacks, and don't test this logic. The engine tests build
 # and run Swift, and engine.py isn't mutated.
-pytest_add_cli_args = ["-q", "-p", "no:cacheprovider", "--ignore=tests/test_swift_mutate.py", "--ignore=tests/test_engine.py"]
+pytest_add_cli_args = [
+    "-q", "-p", "no:cacheprovider", "--ignore=tests/test_swift_mutate.py", "--ignore=tests/test_crap.py",
+    "--ignore=tests/test_dupes.py", "--ignore=tests/test_engine.py",
+]
 # Generous: a timeout counts as a kill, so a tight wall hides survivors.
 # Default is 15x the mutant's measured test time (+1s); 30x / +5s halves the
 # chance a loaded machine turns a survivor into a "timeout" kill.
