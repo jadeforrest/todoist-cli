@@ -11,6 +11,7 @@ import pytest
 from hypothesis import given, strategies as st
 
 from todoist_cli import planner
+from todoist_cli.engine import EngineError
 
 E_ACUTE = "e\N{COMBINING ACUTE ACCENT}"
 ARABIC_30 = "\N{ARABIC-INDIC DIGIT THREE}\N{ARABIC-INDIC DIGIT ZERO}"
@@ -237,3 +238,43 @@ class TestParseMinutes:
     def test_the_largest_length_is_exact(self):
         assert planner.parse_minutes(f"{2**63 - 1}m") == 2**63 - 1
         assert planner.parse_minutes("153722867280912930h7m") == 2**63 - 1
+
+
+class TestPast64Bits:
+    """Python's integers had no limit. Swift's do, and going past it is an error, never a crash or a wrong answer."""
+
+    @pytest.mark.parametrize("minutes", [2**63, 2**64 + 5, -(2**63) - 1, 10**30])
+    def test_minutes_to_write(self, minutes):
+        with pytest.raises(EngineError, match="'minutes' is missing, out of range"):
+            planner.format_minutes(minutes)
+        with pytest.raises(EngineError, match="'minutes' is missing, out of range"):
+            planner.with_size_hint("Call 2h", minutes)
+
+    @pytest.mark.parametrize("amount, unit", [(2**63, "minute"), (2**64 + 5, "minute"), (2**63 // 1440 + 1, "day"),
+                                              (-(2**63) // 1440 - 1, "day"), (2**62, "day")])
+    def test_a_duration(self, amount, unit):
+        with pytest.raises(EngineError, match="'amount' is missing, out of range"):
+            planner.explicit_size({"duration": {"amount": amount, "unit": unit}})
+
+    @pytest.mark.parametrize("text", [
+        f"{2**63}m", f"{2**64 + 5}m", "9" * 100 + "h",
+        f"{2**63 // 60 + 1}h",       # the hours alone
+        f"{2**64 // 60 + 1}h1m",     # the hours, wrapping round to a small number
+        "153722867280912930h8m",     # only with the minutes
+        "9223372036854775810m",      # only at the last digit's place
+    ])
+    def test_a_length_to_read(self, text):
+        with pytest.raises(ValueError, match=f"^can't parse duration: '{text}'$"):
+            planner.parse_minutes(text)
+
+    def test_the_engine_still_answers_after_a_number_no_float_holds(self):
+        with pytest.raises(EngineError):
+            planner.format_minutes(10**400)
+        assert planner.format_minutes(90) == "1h30m"
+
+
+def test_half_an_emoji_is_an_engine_error():
+    # A lone surrogate can be in a Python string but not in the JSON the engine reads.
+    with pytest.raises(EngineError):
+        planner.title_size_minutes("\ud83d 2h")
+    assert planner.title_size_minutes("2h") == 120

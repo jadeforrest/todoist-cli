@@ -1,15 +1,24 @@
 // Reading typed text word by word. Everything here works on Unicode scalars, not Characters, so a
 // combining mark or a carriage return never hides the letter or space next to it.
 
-/// The number `text` spells if it is only digits, and as many of them as `digits` allows.
+/// The number `text` spells if it is only digits, as many of them as `digits` allows, and an Int can hold it.
 func number(_ text: String, digits: ClosedRange<Int>) -> Int? {
     guard digits.contains(text.unicodeScalars.count) else { return nil }
     var value = 0
     for scalar in text.unicodeScalars {
-        guard scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue else { return nil }
-        value = value * 10 + Int(digit)
+        guard let digit = digit(scalar) else { return nil }
+        let (tens, isTooLarge) = value.multipliedReportingOverflow(by: 10)
+        let (sum, isTooLargeWithDigit) = tens.addingReportingOverflow(digit)
+        if isTooLarge || isTooLargeWithDigit { return nil }
+        value = sum
     }
     return value
+}
+
+/// 0 to 9 for a decimal digit of any script. A superscript or a fraction isn't one.
+func digit(_ scalar: Unicode.Scalar) -> Int? {
+    guard scalar.properties.numericType == .decimal else { return nil }
+    return scalar.properties.numericValue.flatMap { Int(exactly: $0) }
 }
 
 /// Lowercased words, split at spaces and commas.
@@ -18,8 +27,15 @@ func lowercasedWords(_ text: String) -> [String] {
 }
 
 func trimmed(_ text: String) -> String {
-    let rest = text.unicodeScalars.drop(while: isSpace)
-    return String(String.UnicodeScalarView(rest.reversed().drop(while: isSpace).reversed()))
+    trimmedStart(trimmedEnd(text))
+}
+
+func trimmedStart(_ text: String) -> String {
+    String(String.UnicodeScalarView(text.unicodeScalars.drop(while: isSpace)))
+}
+
+func trimmedEnd(_ text: String) -> String {
+    String(String.UnicodeScalarView(text.unicodeScalars.reversed().drop(while: isSpace).reversed()))
 }
 
 /// `text` in quotes, for a message.
@@ -50,9 +66,14 @@ func runs(_ text: String) -> [Run] {
 }
 
 private func isWordScalar(_ scalar: Unicode.Scalar) -> Bool {
+    isAlphanumeric(scalar) || scalar == "_"
+}
+
+/// A letter, or a number of any kind: "²" and "½" count.
+func isAlphanumeric(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.properties.generalCategory {
     case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: return true
-    default: return scalar == "_" || scalar.properties.numericType != nil
+    default: return scalar.properties.numericType != nil
     }
 }
 

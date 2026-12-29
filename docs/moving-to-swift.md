@@ -120,6 +120,8 @@ Swift, or runs against the finished command. A test can go sooner only if removi
 |---|---|---|---|
 | `due_edit` | `DueEdit.swift`, `DueText.swift` | `test_due_edit.py`, `test_due_text_calendar.py` | 2026-12-28 |
 | `planner.recurrence_writable` | `Recurrence.swift` | `test_planner.py`, `test_due_text_calendar.py` | 2026-12-28 |
+| `planner.title_size_minutes`, `with_size_hint`, `explicit_size` | `TaskSize.swift` | `test_planner.py`, `test_planner_sizes.py` | 2026-12-29 |
+| `planner.format_minutes`, `parse_minutes` | `Minutes.swift` | `test_planner.py`, `test_planner_sizes.py` | 2026-12-29 |
 
-Next, in the planner: the functions that read and write task sizes and durations (`title_size_minutes`, `with_size_hint`,
-`parse_size`, `format_minutes`, `parse_minutes`).
+Next, in the planner: `parse_capacity_edits`, which reads "07-28=1h30m" and now calls only `parse_minutes`. `parse_size` stays
+in Python: it only fills in the default.

@@ -368,15 +368,15 @@ new = "return parse_size(t, default_minutes)"
 label = "container: unestimated parent gets the default instead of 0"
 
 [[mutant]]
-file = "todoist_cli/planner.py"
-old = '(r"(\d+(?:\.\d+)?)([hm])(?![A-Za-z])"'
-new = '(r"(\d+)([hm])(?![A-Za-z])"'
+file = "todone/Sources/TodoistEngine/TaskSize.swift"
+old = "if fraction > end + 1 { end = fraction }"
+new = "if false { end = fraction }"
 label = "size hint: drop decimal support"
 
 [[mutant]]
-file = "todoist_cli/planner.py"
-old = "return round(sum("
-new = "return int(sum("
+file = "todone/Sources/TodoistEngine/TaskSize.swift"
+old = "return total.rounded(.toNearestOrEven)"
+new = "return total.rounded(.towardZero)"
 label = "size hint: truncate instead of round"
 
 # --- recurring tasks: soft pinning, the half-point bonus, write-back safety ---
@@ -494,9 +494,9 @@ label = "config: missing timezone falls back to UTC instead of the local zone"
 # --- ported 2026-11-16: size hints, pagination, POST plumbing ----------------
 
 [[mutant]]
-file = "todoist_cli/planner.py"
-old = "    return content[: run[0][0]] + hint + content[run[-1][1] :]"
-new = "    return content[: run[-1][0]] + hint + content[run[-1][1] :]"
+file = "todone/Sources/TodoistEngine/TaskSize.swift"
+old = "return string(scalars[..<first.start])"
+new = "return string(scalars[..<last.start])"
 label = "ported size hint: replaces only the last token of a glued run"
 
 [[mutant]]
