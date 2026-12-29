@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import cli, planner, tracker
 from .client import TodoistAPIError
+from .engine import EngineError
 from .todone_core import Services, Todone, TodoneError
 
 METHODS = {
@@ -38,7 +39,7 @@ def handle(app: Todone, request: dict) -> dict:
         return {"id": rid, "error": f"unknown method {method!r}"}
     try:
         result = getattr(app, method)(**(request.get("params") or {}))
-    except (TodoneError, TodoistAPIError, ValueError, TypeError) as exc:
+    except (TodoneError, TodoistAPIError, EngineError, ValueError, TypeError) as exc:
         return {"id": rid, "error": str(exc)}
     except Exception as exc:  # keep serving; the app shows the message
         traceback.print_exc(file=sys.stderr)

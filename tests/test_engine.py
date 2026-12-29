@@ -1,0 +1,278 @@
+"""The bridge to logic that has moved to Swift: building it, starting it, and calling it."""
+
+import os
+import signal
+import stat
+import subprocess
+import sys
+import threading
+
+import pytest
+from hypothesis import given, settings, strategies as st
+
+from todoist_cli import cli, engine, todone_server
+from todoist_cli.engine import Engine, EngineError, EngineRefusal
+
+json_values = st.recursive(
+    st.none() | st.booleans() | st.integers(-(2**53), 2**53) | st.text(),
+    lambda inner: st.lists(inner, max_size=4) | st.dictionaries(st.text(), inner, max_size=4),
+    max_leaves=12,
+)
+
+
+@pytest.fixture
+def package(tmp_path):
+    """A stand-in for todone/, with one source file under each root the digest covers."""
+    root = tmp_path / "todone"
+    for name in ("Package.swift", "Sources/TodoistEngine/A.swift", "Sources/todoist-engine/main.swift"):
+        file = root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"// {name}")
+    return root
+
+
+@pytest.fixture
+def fake_program(tmp_path):
+    """Writes a program that runs `body` for each request it reads, with `request` set."""
+    def write(body: str):
+        path = tmp_path / "fake-engine"
+        path.write_text(f"#!{sys.executable}\nimport json, sys\nfor line in sys.stdin:\n"
+                        f"    request = json.loads(line)\n    {body}\n    sys.stdout.flush()\n")
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        return path
+    return write
+
+
+@pytest.fixture
+def own_engine(monkeypatch):
+    """A module-level engine of the test's own, stopped afterwards."""
+    monkeypatch.setattr(engine, "_engine", None)
+    yield
+    engine._close()
+
+
+def builder(tmp_path, content="program", then=lambda: None):
+    calls = []
+
+    def build(package):
+        calls.append(package)
+        built = tmp_path / "built"
+        built.write_text(content)
+        then()
+        return built
+    return build, calls
+
+
+class TestRealEngine:
+    @settings(deadline=None)
+    @given(st.dictionaries(st.text(), json_values, max_size=5))
+    def test_values_survive_the_trip(self, params):
+        assert engine.call("echo", params) == params
+
+    def test_true_and_one_stay_different(self):
+        got = engine.call("echo", {"flag": True, "count": 1, "off": False, "zero": 0})
+        assert [type(v) for v in got.values()].count(bool) == 2
+        assert got["flag"] is True and got["off"] is False
+
+    def test_unknown_method(self):
+        with pytest.raises(EngineError, match="unknown method 'nope'"):
+            engine.call("nope", {})
+
+    def test_one_program_serves_every_call(self):
+        engine.call("echo", {})
+        first = engine._engine
+        engine.call("echo", {})
+        assert engine._engine is first
+
+    def test_threads_get_their_own_answers(self):
+        wrong = []
+
+        def ask(n):
+            for i in range(50):
+                if engine.call("echo", {"n": [n, i]}) != {"n": [n, i]}:
+                    wrong.append((n, i))
+        threads = [threading.Thread(target=ask, args=(n,)) for n in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert wrong == []
+
+    def test_a_stopped_program_is_replaced(self, own_engine):
+        engine.call("echo", {})
+        old = engine._engine
+        old._process.kill()
+        old._process.wait()
+        assert engine.call("echo", {"a": 1}) == {"a": 1}
+        assert engine._engine is not old
+
+    def test_ctrl_c_does_not_reach_it(self):
+        engine.call("echo", {})
+        pid = engine._engine._process.pid
+        assert os.getpgid(pid) != os.getpgid(0)
+
+    def test_a_forked_child_starts_its_own(self):
+        code = (
+            "import os\n"
+            "from todoist_cli import engine\n"
+            "engine.call('echo', {})\n"
+            "pid = os.fork()\n"
+            "if pid == 0:\n"
+            "    ok = engine.call('echo', {'who': 'child'}) == {'who': 'child'}\n"
+            "    engine._close()\n"
+            "    os._exit(0 if ok else 3)\n"
+            "assert os.waitpid(pid, 0)[1] == 0\n"
+            "assert engine.call('echo', {'who': 'parent'}) == {'who': 'parent'}\n"
+        )
+        done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+
+    def test_it_ends_with_the_process_that_started_it(self):
+        code = ("import os, signal\nfrom todoist_cli import engine\nengine.call('echo', {})\n"
+                "print(engine._engine._process.pid, flush=True)\nos.kill(os.getpid(), signal.SIGKILL)\n")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+        assert done.returncode == -signal.SIGKILL
+        pid = int(done.stdout)
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            threading.Event().wait(0.05)
+        pytest.fail("the engine outlived its caller")
+
+
+class TestCalling:
+    def test_a_refusal_carries_its_kind_and_message(self, fake_program):
+        reply = '{"id": request["id"], "error": "too late", "kind": "due_edit"}'
+        running = Engine(fake_program(f"print(json.dumps({reply}))"))
+        with pytest.raises(EngineRefusal, match="^too late$") as caught:
+            running.call("plan", {})
+        assert caught.value.kind == "due_edit"
+        assert running.usable()  # a refusal is an answer
+        running.close()
+
+    def test_a_crash_names_the_method(self, fake_program):
+        running = Engine(fake_program("sys.exit(1)"))
+        with pytest.raises(EngineError, match="stopped while running 'plan'"):
+            running.call("plan", {})
+        assert not running.usable()
+
+    def test_writing_to_a_stopped_program(self, fake_program):
+        running = Engine(fake_program("pass"))
+        running._process.kill()
+        running._process.wait()
+        with pytest.raises(EngineError, match="stopped"):
+            running.call("plan", {"text": "x" * 200_000})
+
+    def test_a_reply_to_another_request_is_refused(self, fake_program):
+        running = Engine(fake_program('print(json.dumps({"id": 99, "result": 1}))'))
+        with pytest.raises(EngineError, match="different request"):
+            running.call("plan", {})
+        assert not running.usable()
+
+    def test_an_interrupted_call_never_answers_the_next_one(self, fake_program, monkeypatch):
+        running = Engine(fake_program('print(json.dumps({"id": request["id"], "result": 1}))'))
+
+        class Interrupted:
+            def readline(self):
+                raise KeyboardInterrupt
+
+            def close(self):
+                pass
+        monkeypatch.setattr(running._process, "stdout", Interrupted())
+        with pytest.raises(KeyboardInterrupt):
+            running.call("plan", {})
+        assert not running.usable()
+
+    def test_a_program_that_wont_start(self, tmp_path):
+        with pytest.raises(EngineError, match="couldn't start"):
+            Engine(tmp_path / "missing")
+
+    def test_a_fault_is_one_line_from_the_command(self, monkeypatch, capsys):
+        def broken(_args):
+            raise EngineError("the Swift engine didn't build")
+        monkeypatch.setattr(cli, "cmd_list", broken)
+        monkeypatch.setattr(sys, "argv", ["todoist", "list"])
+        with pytest.raises(SystemExit) as exit_:
+            cli.main()
+        assert exit_.value.code == 1
+        assert capsys.readouterr().err == "Error: the Swift engine didn't build\n"
+
+    def test_a_fault_reaches_todone_as_written(self):
+        class App:
+            def refresh(self):
+                raise EngineError("the Swift engine didn't build")
+        assert todone_server.handle(App(), {"id": 1, "method": "refresh"}) == {
+            "id": 1, "error": "the Swift engine didn't build"}
+
+
+class TestBuilding:
+    def test_builds_once_while_the_source_stays_the_same(self, package, tmp_path):
+        build, calls = builder(tmp_path)
+        first = engine.built_program(package, build)
+        assert first.read_text() == "program"
+        assert engine.built_program(package, build) == first
+        assert calls == [package]
+
+    @pytest.mark.parametrize("name", [
+        "Package.swift", "Sources/TodoistEngine/A.swift", "Sources/todoist-engine/main.swift",
+        "Sources/TodoistEngine/Deeper/New.swift",
+    ])
+    def test_a_source_change_rebuilds_and_drops_the_old_build(self, package, tmp_path, name):
+        old = engine.built_program(package, builder(tmp_path, "old")[0])
+        (package / name).parent.mkdir(exist_ok=True)
+        (package / name).write_text("// changed")
+        new = engine.built_program(package, builder(tmp_path, "new")[0])
+        assert new.read_text() == "new"
+        assert not old.exists()
+
+    def test_the_apps_own_sources_dont_matter(self, package):
+        before = engine.source_digest(package)
+        app = package / "Sources/Todone/App.swift"
+        app.parent.mkdir()
+        app.write_text("// app")
+        assert engine.source_digest(package) == before
+
+    def test_renaming_or_moving_text_between_files_changes_the_digest(self, package):
+        a = package / "Sources/TodoistEngine/A.swift"
+        seen = {engine.source_digest(package)}
+        b = a.rename(a.with_name("B.swift"))
+        seen.add(engine.source_digest(package))
+        b.write_text("//")
+        (a.with_name("C.swift")).write_text(" Sources/TodoistEngine/A.swift")
+        seen.add(engine.source_digest(package))
+        assert len(seen) == 3
+
+    def test_source_that_changes_during_the_build_is_not_kept(self, package, tmp_path):
+        build, _ = builder(tmp_path, then=lambda: (package / "Package.swift").write_text("// edited"))
+        with pytest.raises(EngineError, match="changed while it was building"):
+            engine.built_program(package, build)
+        assert [p.name for p in (package / ".engine").iterdir()] == ["lock"]
+
+    def test_processes_that_need_it_at_once_build_it_once(self, package, tmp_path):
+        build, calls = builder(tmp_path, then=lambda: threading.Event().wait(0.2))
+        got = []
+        threads = [threading.Thread(target=lambda: got.append(engine.built_program(package, build))) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(calls) == 1 and len(got) == 4 and len(set(got)) == 1
+
+    def test_without_the_source(self, tmp_path):
+        with pytest.raises(EngineError, match="from a checkout"):
+            engine.built_program(tmp_path / "todone")
+
+    def test_a_build_that_fails_shows_why(self, package):
+        (package / "Package.swift").write_text("this is not Swift")
+        with pytest.raises(EngineError, match="(?s)didn't build:\n.*error"):
+            engine.swift_build(package)
+
+    def test_without_swift(self, package, monkeypatch, tmp_path):
+        monkeypatch.setenv("PATH", str(tmp_path))
+        with pytest.raises(EngineError, match="xcode-select --install"):
+            engine.swift_build(package)
+
+    def test_an_override_is_used_as_is(self, tmp_path):
+        assert engine.find_program({"TODOIST_ENGINE": "/some/engine"}, tmp_path) == engine.Path("/some/engine")

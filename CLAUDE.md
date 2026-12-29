@@ -13,6 +13,19 @@ Setup, commands and layout are in README.md. Use the local `.venv/`.
 - `scripts/mutation.sh` — whole-file mutmut run. Runs nightly on main (`klod nightly`),
   never ahead of a commit.
 
+## Logic moving to Swift
+
+The logic in `todoist_cli/` is moving to `todone/Sources/TodoistEngine` one piece at a time (plan:
+`~/Developer/projects/todone-iphone.md`). `todoist_cli/engine.py` is the bridge: it builds and runs
+`todoist-engine` and exchanges one JSON line per call.
+
+- To move a function: add a method to `Engine.standard`, make the Python function a wrapper around
+  `engine.call`, and delete its Python logic in the same change. Raise a Swift `Refusal` for an answer the
+  caller handles, and turn its `kind` back into the Python exception in the wrapper.
+- The function's existing Python tests must pass **unedited**. Don't port them in the same change.
+- No build step to remember: the first call after the Swift source changes rebuilds it (seconds), and
+  builds are kept in `todone/.engine/` (gitignored). `TODOIST_ENGINE` runs a particular build instead.
+
 ## Todone app rebuild
 
 When you finish work that changes `todone/Sources/**` or `todone/build-app.sh`, rebuild the app

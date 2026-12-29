@@ -69,7 +69,7 @@ from todoist_cli import paths
 # Real environment variables win over the file (load_dotenv doesn't override).
 load_dotenv(paths.config_dir() / ".env")
 
-from todoist_cli import due_edit, overflow, planner, schedule, tracker
+from todoist_cli import due_edit, engine, overflow, planner, schedule, tracker
 from todoist_cli.client import TodoistClient, TodoistAPIError, is_text_attachment
 
 
@@ -1383,6 +1383,9 @@ def main() -> None:
     }
     try:
         commands[args.command](args)
+    except engine.EngineError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
     except KeyboardInterrupt:
         # Outer safety net: catches Ctrl-C anywhere that isn't already handled
         # locally (e.g. during a network call), so it prints a clean message

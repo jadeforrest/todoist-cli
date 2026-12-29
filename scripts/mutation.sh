@@ -31,11 +31,14 @@ printf '#!/bin/sh\necho "gog-reauth is disabled during mutation runs" >&2\nexit 
 chmod +x "$sandbox/bin/"*
 
 py="$PWD/.venv/bin"
+# mutmut's working copy has no Swift source to build from, so give it this checkout's engine.
+engine="$("$py/python" -c 'from todoist_cli import engine; print(engine.find_program())')"
 env -u TODOIST_API_TOKEN -u GOG_ACCOUNT \
   HOME="$sandbox/home" \
   XDG_CONFIG_HOME="$sandbox/home/.config" \
   XDG_STATE_HOME="$sandbox/home/.local/state" \
   HYPOTHESIS_PROFILE=mutation \
+  TODOIST_ENGINE="$engine" \
   TODOIST_CLI_CONFIG_DIR="$sandbox/home/.config/todoist-cli" \
   PATH="$sandbox/bin:$py:/usr/bin:/bin" \
   "$py/mutmut" run --max-children "${KLOD_JOBS:-6}" "$@" || status=$?
