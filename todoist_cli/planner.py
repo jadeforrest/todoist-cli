@@ -9,7 +9,6 @@ live in todoist_cli.py.
 from __future__ import annotations
 
 import os
-import re
 import tomllib
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
@@ -122,74 +121,45 @@ def load_config(path: Path | str) -> PlanConfig:
 # Task size ("30m", "[3h]", "1h30m", "1.5h" hints in the title; native duration wins)
 # ---------------------------------------------------------------------------
 
-# A number+unit not glued to a trailing letter (blocks "v2house"), found
-# anywhere; whether it's glued to a *leading* letter (blocks "Q3h1") is
-# checked separately below, since digits may legitimately glue two tokens
-# together ("1h30m"). No internal space, per spec ("a number without a space
-# + h").
-_RAW_SIZE_TOKEN_RE = re.compile(r"(\d+(?:\.\d+)?)([hm])(?![A-Za-z])", re.IGNORECASE)
+# The rules are in TaskSize.swift.
 
 
 def title_size_minutes(content: str) -> int | None:
-    """Minutes from the last contiguous run of size tokens in the title, or None.
+    """Minutes from the last contiguous run of size tokens in the title, or None:
+    "1h30m" is 90, "5m walk, 2h drive" is 120, "Q3h1" is None.
 
-    "1h30m" is one contiguous run (90m) — the second token is accepted even
-    though it's glued to the first, specifically because it's glued to a
-    *previously accepted* token rather than to arbitrary word characters.
-    "5m walk, 2h drive" has two separate tokens with a gap between them; only
-    the last ("2h") is used, so an incidental number earlier in the title
-    can't corrupt the estimate. "Q3h1" matches nothing: "3h" is glued to the
-    leading "Q" and isn't preceded by an accepted token, so it's dropped.
-    Decimals are read whole ("1.5h" is 90m), rounded to the nearest minute.
-    """
-    run = _last_size_run(content)
-    if run is None:
-        return None
-    return round(sum(num * 60 if unit == "h" else num for _, _, num, unit in run))
+    Raises OverflowError for a number too large for a float."""
+    return _size("task_size.in_title", {"title": content})
 
 
-def _last_size_run(content: str) -> list[tuple[int, int, float, str]] | None:
-    """The last contiguous run of accepted size tokens, as (start, end, number, unit)."""
-    tokens: list[tuple[int, int, float, str]] = []
-    for m in _RAW_SIZE_TOKEN_RE.finditer(content):
-        start, end = m.start(), m.end()
-        glued_to_prior_token = bool(tokens) and tokens[-1][1] == start
-        prev_char = content[start - 1] if start > 0 else ""
-        at_word_boundary = start == 0 or not (prev_char.isalnum() or prev_char == ".")
-        if glued_to_prior_token or at_word_boundary:
-            tokens.append((start, end, float(m.group(1)), m.group(2).lower()))
-
-    if not tokens:
-        return None
-
-    runs: list[list[tuple[int, int, float, str]]] = [[tokens[0]]]
-    for prev, tok in zip(tokens, tokens[1:]):
-        if tok[0] == prev[1]:
-            runs[-1].append(tok)
-        else:
-            runs.append([tok])
-    return runs[-1]
+def _size(method: str, params: dict) -> int | None:
+    try:
+        minutes = engine.call(method, params)
+    except engine.EngineRefusal as refusal:
+        raise OverflowError(str(refusal)) from None
+    # A size past 2**53 comes back as a float.
+    return None if minutes is None else int(minutes)
 
 
 def with_size_hint(content: str, minutes: int) -> str:
     """`content` with its size hint set to `minutes`: the last run of size tokens
     is replaced, or " [1h30m]" is appended when the title has none. The result
-    always reads back as `minutes` through title_size_minutes."""
-    hint = format_minutes(minutes)
-    run = _last_size_run(content)
-    if run is None:
-        return f"{content.rstrip()} [{hint}]".lstrip()
-    return content[: run[0][0]] + hint + content[run[-1][1] :]
+    always reads back as `minutes` through title_size_minutes.
+
+    EngineError if `minutes` doesn't fit in 64 bits."""
+    return engine.call("task_size.set_hint", {"title": content, "minutes": minutes})
 
 
 def explicit_size(task: dict) -> int | None:
-    """Task size in minutes from the native `duration` field, else a title hint, else None."""
-    duration = task.get("duration")
-    if duration and duration.get("amount"):
-        amount = int(duration["amount"])
-        return amount * 24 * 60 if duration.get("unit") == "day" else amount
+    """Task size in minutes from the native `duration` field, else a title hint, else None.
 
-    return title_size_minutes(task.get("content", ""))
+    EngineError if the duration, in minutes, doesn't fit in 64 bits."""
+    duration = task.get("duration") or {}
+    if duration.get("amount"):
+        params = {"amount": int(duration["amount"]), "unit": duration.get("unit")}
+    else:
+        params = {"amount": None, "title": task.get("content", "")}
+    return _size("task_size.explicit", params)
 
 
 def parse_size(task: dict, default_minutes: int) -> int:
@@ -997,27 +967,17 @@ def _deadline_parking_day(deadline: date, buckets: list[date]) -> date:
 
 
 def format_minutes(minutes: int) -> str:
-    if minutes <= 0:
-        return "0m"
-    hours, mins = divmod(minutes, 60)
-    if hours and mins:
-        return f"{hours}h{mins:02d}m"
-    if hours:
-        return f"{hours}h"
-    return f"{mins}m"
-
-
-_DURATION_RE = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?$", re.IGNORECASE)
+    """`minutes` as "45m", "2h" or "1h05m", and "0m" below 1. EngineError if it doesn't fit in 64 bits."""
+    return engine.call("minutes.text", {"minutes": minutes})
 
 
 def parse_minutes(text: str) -> int:
-    text = text.strip()
-    if text == "0":
-        return 0
-    m = _DURATION_RE.fullmatch(text)
-    if not m or not (m.group(1) or m.group(2)):
-        raise ValueError(f"can't parse duration: {text!r}")
-    return int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
+    """The minutes in "1h30m", "2h", "45m" or "0". ValueError for anything else, or if they
+    don't fit in 64 bits."""
+    try:
+        return engine.call("minutes.reading", {"text": text})
+    except engine.EngineRefusal as refusal:
+        raise ValueError(f"can't parse duration: {str(refusal)!r}") from None
 
 
 def parse_capacity_edits(raw: str, capacity: dict[date, int]) -> dict[date, int]:

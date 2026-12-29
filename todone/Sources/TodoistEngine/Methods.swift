@@ -3,7 +3,7 @@ import Foundation
 /// A request without something its method needs: a mistake in the Python wrapper.
 struct BadParam: Error, CustomStringConvertible {
     let name: String
-    var description: String { "'\(name)' is missing or has the wrong type" }
+    var description: String { "'\(name)' is missing, out of range or has the wrong type" }
 }
 
 extension Engine {
@@ -24,15 +24,35 @@ extension Engine {
             case .move(let target, let rule): return ["move_to": target.iso, "rule": rule]
             }
         },
+        "task_size.in_title": { orNull(try TaskSize.inTitle(try string("title", in: $0))) },
+        "task_size.set_hint": {
+            TaskSize.settingHint(in: try string("title", in: $0), to: try int("minutes", in: $0))
+        },
+        "task_size.explicit": { params in
+            // The title is sent only for a task without a duration of its own.
+            if params["amount"] is NSNull { return orNull(try TaskSize.inTitle(try string("title", in: params))) }
+            let amount = try int("amount", in: params)
+            guard let minutes = Minutes.of(amount: amount, unit: params["unit"] as? String) else {
+                throw BadParam(name: "amount")
+            }
+            return minutes
+        },
+        "minutes.text": { Minutes.text(try int("minutes", in: $0)) },
+        "minutes.reading": { try Minutes.reading(try string("text", in: $0)) },
     ])
 
-    private static func orNull(_ value: String?) -> Any {
+    private static func orNull(_ value: Any?) -> Any {
         if let value { return value }
         return NSNull()
     }
 
     private static func string(_ name: String, in params: [String: Any]) throws -> String {
         guard let value = params[name] as? String else { throw BadParam(name: name) }
+        return value
+    }
+
+    private static func int(_ name: String, in params: [String: Any]) throws -> Int {
+        guard let value = params[name] as? Int else { throw BadParam(name: name) }
         return value
     }
 
