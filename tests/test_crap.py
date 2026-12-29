@@ -204,9 +204,11 @@ class TestMain:
         assert crap.main([]) == 0
         assert "0 function(s)" in capsys.readouterr().out
 
-    def test_failing_tests_are_not_a_score(self, project, monkeypatch, capsys):
+    @pytest.mark.parametrize("touched, args", [({"todoist_cli/a.py": None}, []), ({}, ["--always-run"])])
+    def test_failing_tests_are_not_a_score(self, project, monkeypatch, capsys, touched, args):
         def broken():
             raise RuntimeError("1 failed")
+        monkeypatch.setattr(crap, "touched_since", lambda base: touched)
         monkeypatch.setattr(crap, "run_tests", broken)
-        assert crap.main([]) == 2
+        assert crap.main(args) == 2
         assert "1 failed" in capsys.readouterr().err

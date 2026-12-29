@@ -7,6 +7,7 @@
     .venv/bin/python tools/crap.py --base main~3   # since another revision
     .venv/bin/python tools/crap.py --all           # every function, worst first
     .venv/bin/python tools/crap.py --no-run        # reuse the last coverage run
+    .venv/bin/python tools/crap.py --always-run    # run both suites even with nothing to score (Klod's check)
 
 One run covers both languages. The Python suite runs under coverage.py and calls a
 Swift engine built to record which of its code ran, so logic that moved to Swift is
@@ -175,9 +176,10 @@ def run_python_tests() -> None:
     run(swift("build", "engine-coverage", "--product", "todoist-engine"))
     built = run(swift("build", "engine-coverage", "--show-bin-path")).strip()
     # %c writes counts as the program runs, since the engine is stopped with a kill.
-    run([sys.executable, "-m", "coverage", "run", "--branch", "--source=todoist_cli,tools", "-m", "pytest", "-q"],
+    tests = run([sys.executable, "-m", "coverage", "run", "--branch", "--source=todoist_cli,tools", "-m", "pytest", "-q"],
         COVERAGE_FILE=str(OUT / "python"), TODOIST_ENGINE=f"{built}/todoist-engine",
         LLVM_PROFILE_FILE=str(OUT / "engine-%p%c.profraw"))
+    print("pytest:", tests.strip().splitlines()[-1])
     run([sys.executable, "-m", "coverage", "json", "-q", "-o", OUT / "python.json"], COVERAGE_FILE=str(OUT / "python"))
     run(["xcrun", "llvm-profdata", "merge", "-sparse", *OUT.glob("engine-*.profraw"), "-o", OUT / "engine.profdata"])
     (OUT / "engine.json").write_text(run(
@@ -186,6 +188,7 @@ def run_python_tests() -> None:
 
 def run_swift_tests() -> None:
     run(swift("test", "test-coverage"))
+    print("swift test: passed")
     shutil.copy(run(swift("test", "test-coverage", "--show-codecov-path")).strip(), OUT / "swift-tests.json")
 
 
@@ -227,14 +230,16 @@ def main(argv: list[str] | None = None) -> int:
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--base", default="HEAD", help="score functions touched since this revision (default HEAD)")
     scope.add_argument("--all", action="store_true", help="score every function")
-    parser.add_argument("--no-run", action="store_true", help="reuse the last run's coverage")
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--no-run", action="store_true", help="reuse the last run's coverage")
+    how.add_argument("--always-run", action="store_true", help="run the tests even when there is nothing to score")
     parser.add_argument("--threshold", type=float, default=THRESHOLD)
     args = parser.parse_args(argv)
 
     touched = None if args.all else touched_since(args.base)
     files = {f: touched and touched[f] for f in source_files() if touched is None or f in touched}
     try:
-        coverage = measure(rerun=not args.no_run) if files else {}
+        coverage = measure(rerun=not args.no_run) if files or args.always_run else {}
     except (RuntimeError, OSError) as exc:
         print(f"Couldn't measure coverage: {exc}", file=sys.stderr)
         return 2

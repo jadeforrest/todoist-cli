@@ -12,6 +12,8 @@ Setup, commands and layout are in README.md. Use the local `.venv/`.
   seconds; add mutants as you write logic. `tools/swift_mutate.py` does the same for `todone/`.
 - `.venv/bin/python tools/crap.py` — CRAP for the Python and Swift functions you touched (~20s; it runs
   both suites). `--base main` for a whole branch. Swift reached only from the Python tests counts.
+  Klod's check for this repo is this with `--always-run`, then the next one; the Swift test build
+  compiles the Todone app too, so there is no separate `swift build`.
 - `.venv/bin/python tools/dupes.py` — clones your change adds, in Python and Swift (seconds; needs Node).
 - `.venv/bin/python tools/swift_mutate.py --pytest tests/test_X.py --filter FILE` — plants bugs in moved
   Swift and checks that the Python tests catch them, in throwaway copies. Run it on each piece you move.
