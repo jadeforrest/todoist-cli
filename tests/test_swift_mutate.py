@@ -1,8 +1,10 @@
 """Tests for tools/swift_mutate.py: what counts as code, which mutants it writes."""
 
 import importlib.util
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -249,9 +251,13 @@ def test_build_and_test_wrappers(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(sm.subprocess, "run", fake_run)
+    stopped = []
+    monkeypatch.setattr(sm, "stop_running_from", stopped.append)
     assert sm.build(tmp_path).returncode == 0
     assert sm.test(tmp_path, 5).returncode == 0
+    assert stopped == []
     assert sm.test(tmp_path, 0.01) is None
+    assert stopped == [tmp_path / ".build"]  # not .engine: in a real checkout that is the live app's
     assert [c[0][:2] for c in calls] == [["swift", "build"], ["swift", "test"], ["swift", "test"]]
     assert all("--disable-sandbox" in c[0] for c in calls)
 
@@ -322,9 +328,36 @@ class TestPytestJudge:
                 raise subprocess.TimeoutExpired(cmd, timeout)
             return subprocess.CompletedProcess(cmd, 0)
         monkeypatch.setattr(sm.subprocess, "run", fake_run)
+        monkeypatch.setattr(sm, "stop_running_from", lambda directory: None)
         assert sm.engine_build(tmp_path / "todone").returncode == 0
         judge = sm.pytest_judge(["tests/test_a.py"])
         assert judge(tmp_path / "todone", 5).returncode == 0
         assert judge(tmp_path / "todone", 0.01) is None
         assert {cwd for _, cwd in calls} == {tmp_path}
         assert calls[1][0][-1] == "tests/test_a.py"
+
+    def test_a_timeout_stops_the_engine_the_tests_left_running(self, tmp_path):
+        engine = tmp_path / "todone/.engine/abc/todoist-engine"
+        other = tmp_path / "todone/engine/todoist-engine"  # the dot is a dot, not any character
+        for program in (engine, other):
+            program.parent.mkdir(parents=True)
+            program.write_text("#!/bin/sh\nwhile :; do sleep 0.1; done\n")
+            program.chmod(0o755)
+        (tmp_path / "test_hang.py").write_text(
+            "import subprocess, time\n"
+            "def test_hang():\n"
+            f"    p = subprocess.Popen([{str(engine)!r}], start_new_session=True)\n"
+            "    open('pid', 'w').write(str(p.pid))\n"
+            "    time.sleep(600)\n")
+        bystander = subprocess.Popen([str(other)])
+        try:
+            assert sm.pytest_judge(["test_hang.py"])(tmp_path / "todone", 5) is None
+            pid = int((tmp_path / "pid").read_text())
+            with pytest.raises(ProcessLookupError):
+                for _ in range(100):  # until launchd has collected it
+                    os.kill(pid, 0)
+                    time.sleep(0.05)
+            assert bystander.poll() is None
+        finally:
+            bystander.kill()
+            bystander.wait()

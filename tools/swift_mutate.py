@@ -248,12 +248,19 @@ def build(package: Path) -> subprocess.CompletedProcess:
                           cwd=package, capture_output=True, text=True)
 
 
+def stop_running_from(directory: Path) -> None:
+    """Kill every program running from a build directory. A timeout kills only the command that was started, and what
+    that started in turn may be a mutant in an endless loop."""
+    subprocess.run(["pkill", "-KILL", "-f", re.escape(f"{directory.resolve()}/")], capture_output=True)
+
+
 def test(package: Path, timeout: float) -> subprocess.CompletedProcess | None:
     """The suite's result, or None when it ran past `timeout` (counted as killed)."""
     try:
         return subprocess.run(["swift", "test", "--skip-build", "--disable-sandbox"], cwd=package,
                               capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
+        stop_running_from(package / ".build")
         return None
 
 
@@ -271,6 +278,7 @@ def pytest_judge(tests: list[str]) -> Callable[[Path, float], subprocess.Complet
                                   cwd=package.parent, capture_output=True, text=True, timeout=timeout,
                                   env={**os.environ, "HYPOTHESIS_PROFILE": "mutation"})
         except subprocess.TimeoutExpired:
+            stop_running_from(package / ".engine")
             return None
     return run
 

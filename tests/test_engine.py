@@ -1,11 +1,14 @@
 """The bridge to logic that has moved to Swift: building it, starting it, and calling it."""
 
+import json
 import os
+import select
 import signal
 import stat
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 from hypothesis import given, settings, strategies as st
@@ -61,6 +64,27 @@ def builder(tmp_path, content="program", then=lambda: None):
         then()
         return built
     return build, calls
+
+
+@pytest.fixture
+def pipes():
+    """(read, write) ends of two pipes, all held open by the test."""
+    ends_of_both = (*os.pipe(), *os.pipe())
+    yield ends_of_both
+    for fd in ends_of_both:
+        os.close(fd)
+
+
+def ends(pid: int, within: float = 5) -> bool:
+    """Whether this process, which is not our child, goes away in time."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 class TestRealEngine:
@@ -132,14 +156,29 @@ class TestRealEngine:
                 "print(engine._engine._process.pid, flush=True)\nos.kill(os.getpid(), signal.SIGKILL)\n")
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
         assert done.returncode == -signal.SIGKILL
-        pid = int(done.stdout)
-        for _ in range(100):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                return
-            threading.Event().wait(0.05)
-        pytest.fail("the engine outlived its caller")
+        assert ends(int(done.stdout)), "the engine outlived its caller"
+
+    def test_it_ends_with_its_caller_in_the_middle_of_a_request(self, pipes):
+        # Stuck writing a reply nobody reads, with stdin still open: only watching the caller can end it.
+        stdin, requests, replies, stdout = pipes
+        code = ("import subprocess, sys, time\n"
+                f"p = subprocess.Popen([sys.argv[1]], stdin={stdin}, stdout={stdout}, start_new_session=True)\n"
+                "print(p.pid, flush=True)\ntime.sleep(600)\n")
+        with subprocess.Popen([sys.executable, "-c", code, str(engine.find_program())], stdout=subprocess.PIPE,
+                              text=True, pass_fds=(stdin, stdout)) as caller:
+            pid = int(caller.stdout.readline())
+            with open(requests, "wb", closefd=False) as f:
+                f.write(json.dumps({"id": 1, "method": "echo", "params": {"text": "x" * 1_000_000}}).encode() + b"\n")
+            assert select.select([replies], [], [], 60)[0], "the engine never started its reply"
+            assert not ends(pid, within=0.5), "the engine ended while its caller was alive"
+            caller.kill()
+        assert ends(pid), "the engine outlived its caller"
+
+    def test_it_ends_when_its_caller_went_before_it_began(self, pipes):
+        stdin, _, _, stdout = pipes
+        done = subprocess.run(["/bin/sh", "-c", f'"$0" <&{stdin} >&{stdout} & echo $!', str(engine.find_program())],
+                              capture_output=True, text=True, pass_fds=(stdin, stdout), timeout=20)
+        assert ends(int(done.stdout)), "the engine ran on without a caller"
 
 
 class TestCalling:
