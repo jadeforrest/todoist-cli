@@ -172,15 +172,19 @@ final class HelperProcessTests: XCTestCase {
         XCTAssertNil(cleanup.error)
     }
 
-    func testCallAfterExitFails() async throws {
-        let helper = try Helper(python: URL(fileURLWithPath: "/usr/bin/true"), module: "x",
-                                arguments: [], environment: [:])
-        try await Task.sleep(nanoseconds: 300_000_000)
-        do {
-            _ = try await helper.call("snapshot")
-            XCTFail("expected exit error")
-        } catch let error as HelperError {
-            if case .exited = error {} else { XCTFail("\(error)") }
+    /// Calls from before the program exits to well after. One that lands just as it exits must fail like the others:
+    /// it used to end this whole process with SIGPIPE.
+    func testCallAroundExitFails() async throws {
+        for wait in [UInt64](0..<100).map({ $0 * 50_000 }) + [300_000_000] {
+            let helper = try Helper(python: URL(fileURLWithPath: "/usr/bin/true"), module: "x",
+                                    arguments: [], environment: [:])
+            try await Task.sleep(nanoseconds: wait)
+            do {
+                _ = try await helper.call("snapshot")
+                XCTFail("expected exit error")
+            } catch let error as HelperError {
+                XCTAssertEqual(error, .exited(0))
+            }
         }
     }
 }

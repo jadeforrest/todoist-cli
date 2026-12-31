@@ -81,6 +81,8 @@ public final class Helper: @unchecked Sendable {
         process.terminationHandler = { [weak self] proc in
             self?.failAll(status: proc.terminationStatus)
         }
+        // Writing to a helper that has just stopped is then an error, not a signal that ends the app.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
     }
 
@@ -89,15 +91,20 @@ public final class Helper: @unchecked Sendable {
     }
 
     public func call(_ method: String, _ params: [String: Any] = [:]) async throws -> Data {
-        let (id, exited): (Int, Int32?) = lock.withLock {
+        let id: Int = lock.withLock {
             defer { nextId += 1 }
-            return (nextId, exitStatus)
+            return nextId
         }
-        if let exited { throw HelperError.exited(exited) }
         let line = try Protocol.request(id: id, method: method, params: params)
         return try await withCheckedThrowingContinuation { continuation in
-            lock.withLock { pending[id] = continuation }
-            input.fileHandleForWriting.write(line)
+            // Under one lock, so an exit can't fall between the check and the wait, and leave this call unanswered.
+            let exited: Int32? = lock.withLock {
+                if exitStatus == nil { pending[id] = continuation }
+                return exitStatus
+            }
+            if let exited { return continuation.resume(throwing: HelperError.exited(exited)) }
+            // This fails only when the helper is stopping; `failAll` then answers the call.
+            try? input.fileHandleForWriting.write(contentsOf: line)
         }
     }
 

@@ -56,7 +56,9 @@ DEFAULT_PACKAGE = REPO / "todone"
 DEFAULT_SOURCES = "Sources/TodoneCore"
 ENGINE_SOURCES = "Sources/TodoistEngine"
 NOT_COPIED = shutil.ignore_patterns(".venv", ".git", "__pycache__", ".hypothesis", "reports", ".build", "Todone.app",
-                                    "build", "*.egg-info")
+                                    "build", "*.egg-info",
+                                    # .env holds secrets, and Klod's sandbox can't read any .env*, .env.example included.
+                                    ".env*")
 
 
 # ---------------------------------------------------------------------------

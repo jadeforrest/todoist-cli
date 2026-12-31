@@ -24,8 +24,12 @@ settings.register_profile(
     suppress_health_check=[HealthCheck.differing_executors, HealthCheck.too_slow],
     derandomize=True,
     database=None,
+    deadline=None,
 )
-settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
+# No time limit per example (hypothesis allows 200 ms): on a busy machine one call to the Swift engine can
+# take longer, which fails a good run, or counts a mutant as caught when nothing caught it.
+settings.register_profile("todoist-cli", deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "todoist-cli"))
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _real_connect = socket.socket.connect

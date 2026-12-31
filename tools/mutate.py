@@ -35,6 +35,8 @@ IGNORE = shutil.ignore_patterns(
     ".venv", ".git", "__pycache__", ".pytest_cache", ".hypothesis", "*.egg-info",
     # The Swift build output and app bundle: large, and no Python test reads them.
     ".build", "Todone.app",
+    # .env holds secrets, and Klod's sandbox can't read any .env*, .env.example included.
+    ".env*",
 )
 
 
