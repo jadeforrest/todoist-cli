@@ -63,8 +63,9 @@ return the planner's objects follow "Planner objects" below. Anything whose test
    .venv/bin/python tools/swift_mutate.py --pytest tests/test_THIS.py --since main
    ```
 
-   The last one plants bugs in the new Swift. Every survivor needs a test, or a comment at the code saying why it can't
-   be caught.
+   The last one plants bugs in the new Swift. Run `git add -N` on new Swift files first: git's diff leaves out files it
+   doesn't track, so `--since main` would plant no bugs in them. Every survivor needs a test, or a comment at the code
+   saying why it can't be caught.
 10. **Update "Moved so far"** at the end of this page, and say in the final message that Todone needs a rebuild.
 
 There is no build step: the first call after the Swift changes rebuilds the engine, in about 5 seconds.
