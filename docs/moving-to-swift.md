@@ -23,11 +23,9 @@ The worked example is commit `57f96a9`, which moved `due_edit.py`. Read it befor
 Start with functions that call no other Python logic. A piece brings along whatever it calls, so look first:
 `due_edit` needed `planner.recurrence_writable`, which had to move with it.
 
-Good pieces take and return text, numbers, dates and flags, and have tests that patch nothing. Do these at the desk
-with Jade, not as a Klod job, until there is an example to copy:
-
-- functions that take or return the planner's objects (`Item`, `PlanResult`, `PlanConfig`)
-- anything whose tests replace Python internals (`client.py`, `cli.py`, `tracker.py`)
+Good pieces take and return text, numbers, dates and flags, and have tests that patch nothing. Functions that take or
+return the planner's objects follow "Planner objects" below. Anything whose tests replace Python internals (`client.py`,
+`cli.py`, `tracker.py`) needs tests against a pretend server first, and is not a Klod job until it has them.
 
 ## Steps
 
@@ -38,7 +36,8 @@ with Jade, not as a Klod job, until there is an example to copy:
    say why.
 3. **Add a method** to `Engine.standard` in `Methods.swift`, named `subject.verb`. Dates cross as `YYYY-MM-DD`. Return
    `orNull(...)` for an optional string.
-4. **For an answer the caller handles as an exception**, throw `Refusal(kind:message:)`. Any other error means a bug.
+4. **For an answer the caller handles as an exception**, throw `Refusal(kind:message:)`. Any other error means a bug, or
+   a number that doesn't fit in 64 bits (`BadParam`). Nothing may trap: a crash ends the engine, not just the call.
 5. **Turn the Python function into a wrapper** and delete what it no longer uses:
 
    ```python
@@ -54,7 +53,8 @@ with Jade, not as a Klod job, until there is an example to copy:
 7. **Test what Python gave for free.** `date`, `re`, `str.split` and integers of any size came with guarantees that
    hand-written Swift doesn't have. Put these tests in a new Python file that compares with Python's own library, as
    `tests/test_due_text_calendar.py` does.
-8. **Point `tools/mutants.toml` at the Swift** for any mutant whose Python text is gone.
+8. **Point `tools/mutants.toml` at the Swift** for any mutant whose Python text is gone. To find them all, count each
+   mutant's old text in its file: every count must be 1.
 9. **Run the checks:**
 
    ```bash
@@ -69,9 +69,44 @@ with Jade, not as a Klod job, until there is an example to copy:
 
 There is no build step: the first call after the Swift changes rebuilds the engine, in about 5 seconds.
 
+## Planner objects
+
+`Item`, `PlanConfig`, `PlanResult`, `ScheduledChunk` and `MovedTask` stay Python dataclasses until their last Python user
+is gone. How they cross:
+
+- **An `Item` crosses as a JSON object of its fields**, same names, dates as `YYYY-MM-DD` or null. One Python helper
+  writes it and one Swift `PlanItem` reads it. Every method that takes items uses those two.
+- **Swift refers to an item by its position in the list it was sent**, never by its ID. The wrapper puts the original Python
+  object back, so callers keep getting the objects they passed in, and two items with one ID stay two.
+- **A dictionary keyed by date crosses as a list of `[date, value]` pairs**, both ways. A Swift dictionary loses the order.
+- **Send what the function reads, not the whole object**: a few settings instead of a `PlanConfig`, and only the task fields
+  that are used.
+- **Cross once per operation.** Pack a week in one call, not one call per item.
+- **The environment, the clock and settings files stay in Python.** Pass in today, now, the CRM label and the time zone.
+
+## Where Swift and Python differ
+
+Match Python. The comparison below has to try each one that applies.
+
+| | Python | Swift |
+|---|---|---|
+| Comparing text | by code point | by canonical equivalence: compare `unicodeScalars` |
+| Lowercase, digits, letters, spaces | Unicode 16 | the newer tables of the installed Swift |
+| Length and position in text | code points | graphemes: use `unicodeScalars` |
+| Sorting | keeps ties in order | not promised: add the position as the last key |
+| `//` and `%` on negatives | round down | round toward zero |
+| `round()` | halves to even | halves away from zero |
+| `sum()` of floats | compensated | plain |
+| Integers | any size | 64 bits: check for overflow |
+| Two times in the same zone | compared and subtracted by wall clock | by instant, an hour apart across a clock change |
+| True or false | `""`, `0`, `[]` and missing are all false | only `false` |
+
+Two inputs can't reach Swift unchanged: half an emoji (a lone surrogate) raises `EngineError`, and an invisible
+byte-order mark at the very start of a text is dropped. Leave them out of the comparison.
+
 ## Comparing old and new
 
-Run this as a throwaway script; don't commit it. Build the input from words the function knows, since plain random text
+Run this as a throwaway script; don't commit it. Kept outside the checkout, it needs the checkout on `sys.path`. Build the input from words the function knows, since plain random text
 rarely gets past the first `if`.
 
 ```python
