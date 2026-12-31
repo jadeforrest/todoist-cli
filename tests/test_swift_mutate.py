@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -9,6 +10,10 @@ from pathlib import Path
 
 import pytest
 from hypothesis import given, settings, strategies as st
+
+from tests import tool_modules  # noqa: F401  (puts tools/ on the path)
+
+import mutate
 
 _PATH = Path(__file__).resolve().parent.parent / "tools" / "swift_mutate.py"
 _spec = importlib.util.spec_from_file_location("swift_mutate", _PATH)
@@ -282,6 +287,16 @@ def test_main_rerun_with_nothing_left(tmp_path):
 def test_a_deletion_can_count_as_a_change():
     diff = "+++ b/A.swift\n@@ -3,2 +2,0 @@\n-gone\n-gone\n"
     assert sm.changed_lines(diff, deletions=True) == {"A.swift": {2}}
+
+
+@pytest.mark.parametrize("ignore", [mutate.IGNORE, sm.NOT_COPIED], ids=["mutate", "swift_mutate"])
+def test_no_env_file_is_copied(tmp_path, ignore):
+    source, copy = tmp_path / "source", tmp_path / "copy"
+    (source / "inner").mkdir(parents=True)
+    for name in (".env", ".env.example", ".env.local", "environment.py", "inner/.env", "inner/kept.py"):
+        (source / name).write_text("x")
+    shutil.copytree(source, copy, ignore=ignore)
+    assert {str(p.relative_to(copy)) for p in copy.rglob("*") if p.is_file()} == {"environment.py", "inner/kept.py"}
 
 
 class TestPytestJudge:
