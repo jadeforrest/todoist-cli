@@ -253,7 +253,11 @@ def build(package: Path) -> subprocess.CompletedProcess:
 def stop_running_from(directory: Path) -> None:
     """Kill every program running from a build directory. A timeout kills only the command that was started, and what
     that started in turn may be a mutant in an endless loop."""
-    subprocess.run(["pkill", "-KILL", "-f", re.escape(f"{directory.resolve()}/")], capture_output=True)
+    done = subprocess.run(["pkill", "-KILL", "-f", re.escape(f"{directory.resolve()}/")],
+                          capture_output=True, text=True)
+    # 1 is "nothing matched". A sandbox that hides the process list gives 3, and then whatever was running still is.
+    if done.returncode > 1:
+        print(f"Couldn't stop programs running from {directory}; some may be left: {done.stderr.strip()}", file=sys.stderr)
 
 
 def test(package: Path, timeout: float) -> subprocess.CompletedProcess | None:

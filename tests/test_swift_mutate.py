@@ -1,8 +1,10 @@
 """Tests for tools/swift_mutate.py: what counts as code, which mutants it writes."""
 
+import contextlib
 import importlib.util
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -351,12 +353,23 @@ class TestPytestJudge:
         assert {cwd for _, cwd in calls} == {tmp_path}
         assert calls[1][0][-1] == "tests/test_a.py"
 
+    @pytest.mark.parametrize("code, warns", [(0, False), (1, False), (2, True), (3, True)])
+    def test_a_failure_to_stop_programs_is_reported(self, tmp_path, monkeypatch, capsys, code, warns):
+        monkeypatch.setattr(sm.subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(
+            cmd, code, "", "pkill: Cannot get process list\n"))
+        sm.stop_running_from(tmp_path)
+        err = capsys.readouterr().err
+        assert (str(tmp_path) in err and "Cannot get process list" in err) if warns else err == ""
+
+    @pytest.mark.skipif(subprocess.run(["pgrep", "-f", "no such program"], capture_output=True).returncode > 1,
+                        reason="pkill can't list processes here (a sandbox, such as Klod's for workers)")
     def test_a_timeout_stops_the_engine_the_tests_left_running(self, tmp_path):
         engine = tmp_path / "todone/.engine/abc/todoist-engine"
         other = tmp_path / "todone/engine/todoist-engine"  # the dot is a dot, not any character
         for program in (engine, other):
             program.parent.mkdir(parents=True)
-            program.write_text("#!/bin/sh\nwhile :; do sleep 0.1; done\n")
+            # It ends by itself after about a minute, so nothing that goes wrong here can leave it running for good.
+            program.write_text("#!/bin/sh\ni=0\nwhile [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n")
             program.chmod(0o755)
         (tmp_path / "test_hang.py").write_text(
             "import subprocess, time\n"
@@ -365,9 +378,11 @@ class TestPytestJudge:
             "    open('pid', 'w').write(str(p.pid))\n"
             "    time.sleep(600)\n")
         bystander = subprocess.Popen([str(other)])
+        pid = None
         try:
-            assert sm.pytest_judge(["test_hang.py"])(tmp_path / "todone", 5) is None
+            outcome = sm.pytest_judge(["test_hang.py"])(tmp_path / "todone", 5)
             pid = int((tmp_path / "pid").read_text())
+            assert outcome is None
             with pytest.raises(ProcessLookupError):
                 for _ in range(100):  # until launchd has collected it
                     os.kill(pid, 0)
@@ -376,3 +391,6 @@ class TestPytestJudge:
         finally:
             bystander.kill()
             bystander.wait()
+            if pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
