@@ -9,12 +9,15 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import date
 
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from todoist_cli import cli, engine, todone_server
+from todoist_cli import cli, due_edit, engine, planner, todone_server
 from todoist_cli.engine import Engine, EngineError, EngineRefusal
+
+MARK = "\ufeff"  # a byte-order mark
 
 json_values = st.recursive(
     st.none() | st.booleans() | st.integers(-(2**53), 2**53) | st.text(),
@@ -179,6 +182,111 @@ class TestRealEngine:
         done = subprocess.run(["/bin/sh", "-c", f'"$0" <&{stdin} >&{stdout} & echo $!', str(engine.find_program())],
                               capture_output=True, text=True, pass_fds=(stdin, stdout), timeout=20)
         assert ends(int(done.stdout)), "the engine ran on without a caller"
+
+
+class TestByteOrderMark:
+    """Foundation drops one U+FEFF from the start of every string it reads, so the bridge sends one extra."""
+
+    @settings(deadline=None)
+    @given(st.lists(st.just(MARK) | st.text(max_size=5), max_size=6).map("".join))
+    def test_any_text_survives_wherever_the_mark_is(self, text):
+        middle = len(text) // 2
+        for marked in (text, MARK + text, text[:middle] + MARK + text[middle:], text + MARK):
+            params = {"text": marked, marked: [marked, {marked: marked}]}
+            assert engine.call("echo", params) == params
+
+    @pytest.mark.parametrize("text", [MARK, MARK * 2, MARK * 3, MARK + "a", MARK * 2 + "a", MARK + "a" + MARK])
+    @pytest.mark.parametrize("wrap", [
+        lambda text: {"text": text},
+        lambda text: {"list": [text, "plain", [text]]},
+        lambda text: {"object": {"inner": {"text": text}, "list": [{"text": text}]}},
+        lambda text: {text: 1},
+        lambda text: {"object": {text: {text: [text]}}},
+    ], ids=["value", "list", "object", "key", "nested key"])
+    def test_leading_marks_survive_everywhere(self, text, wrap):
+        assert engine.call("echo", wrap(text)) == wrap(text)
+
+    def test_tuples_are_covered_too(self):
+        assert engine.call("echo", {"pair": (MARK + "a", (MARK,))}) == {"pair": [MARK + "a", [MARK]]}
+
+    def test_keys_that_differ_only_in_marks_stay_apart(self):
+        params = {"a": 0, MARK + "a": 1, MARK * 2 + "a": 2}
+        assert engine.call("echo", params) == params
+
+    def test_other_values_beside_a_mark_are_unchanged(self):
+        params = {"text": MARK, "values": [True, 1, 1.5, None, "", "plain"]}
+        got = engine.call("echo", params)
+        assert got == params
+        assert got["values"][0] is True
+
+    @pytest.mark.parametrize("text", ["\\ufeff", "\\ufeffa", "a\\ufeff", "\\\\ufeff", '"\\ufeff', MARK + "\\ufeff", '"' + MARK])
+    def test_a_written_out_escape_stays_text(self, text):
+        assert engine.call("echo", {"text": text, text: 1}) == {"text": text, text: 1}
+
+    def test_the_callers_params_are_not_changed(self):
+        params = {"list": [MARK], "object": {MARK: MARK}}
+        engine.call("echo", params)
+        assert params == {"list": [MARK], "object": {MARK: MARK}}
+
+    @pytest.mark.parametrize("text", ["\ud83d", "a\udc00b", MARK + "\ud83d"])
+    def test_half_an_emoji_is_still_a_fault(self, own_engine, text):
+        with pytest.raises(EngineError):
+            engine.call("echo", {"text": text})
+        assert engine.call("echo", {"text": "next"}) == {"text": "next"}
+
+    @pytest.mark.parametrize("text", [MARK + "30m", MARK + "1h30m", MARK + "0", MARK * 2 + "2h", MARK])
+    def test_a_length_after_a_mark_is_refused(self, text):
+        with pytest.raises(ValueError, match="can't parse duration"):
+            planner.parse_minutes(text)
+
+    @pytest.mark.parametrize("title, hinted", [
+        (MARK + "Call Sam", MARK + "Call Sam [45m]"),
+        (MARK + "Call Sam 2h", MARK + "Call Sam 45m"),
+        (MARK * 2 + "1h30m call", MARK * 2 + "45m call"),
+        (MARK, MARK + " [45m]"),
+    ])
+    def test_a_size_hint_keeps_the_mark(self, title, hinted):
+        assert planner.with_size_hint(title, 45) == hinted
+
+    # The answers below are those of the Python these functions had before they moved to Swift.
+
+    @pytest.mark.parametrize("rule, writable", [
+        ("every!", True), (MARK + "every!", False), (MARK + "every! 3 days", False),
+        ("every day", True), (MARK + "every day", False), (MARK + "daily", False),
+        (MARK + "every fri", True), (MARK + "mon", True), (MARK + "every 3 days", False), (MARK, False),
+    ])
+    def test_moving_a_rule_that_starts_with_a_mark(self, rule, writable):
+        assert planner.recurrence_writable(rule) is writable
+
+    @pytest.mark.parametrize("text, no_date", [
+        ("no date", True), (MARK + "no date", False), (MARK + " no due date", False), (MARK, False),
+    ])
+    def test_no_date_after_a_mark_is_not_no_date(self, text, no_date):
+        assert due_edit.is_no_date(text) is no_date
+
+    def test_a_date_after_a_mark_is_not_read(self):
+        today = date(2026, 12, 1)
+        assert due_edit.occurrence_date("dec 5", today) == date(2026, 12, 5)
+        assert due_edit.occurrence_date(MARK + "dec 5", today) is None
+
+    def test_planning_a_due_edit_keeps_the_mark_in_the_text_and_the_rule(self):
+        today = date(2026, 12, 1)
+        once = {"due": None}
+        assert due_edit.plan(once, MARK + "fri", today) == due_edit.DueEdit(due_string=MARK + "fri")
+        weekly = {"due": {"is_recurring": True, "string": MARK + "every fri"}}
+        assert due_edit.plan(weekly, "dec 5", today) == due_edit.DueEdit(
+            move_to=date(2026, 12, 5), rule=MARK + "every fri")
+        with pytest.raises(due_edit.DueEditError, match="can't tell which day"):
+            due_edit.plan(weekly, MARK + "dec 5", today)
+        after_completion = {"due": {"is_recurring": True, "string": MARK + "every! 3 days"}}
+        with pytest.raises(due_edit.DueEditError, match="would shift the whole series"):
+            due_edit.plan(after_completion, "dec 5", today)
+
+    def test_answers_a_mark_does_not_change(self):
+        assert due_edit.is_rule(MARK + "every fri") is True
+        assert due_edit.is_rule(MARK + "fri") is False
+        assert planner.title_size_minutes(MARK + "1h30m call") == 90
+        assert planner.title_size_minutes(MARK + "call") is None
 
 
 class TestCalling:

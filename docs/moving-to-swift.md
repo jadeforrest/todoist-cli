@@ -102,8 +102,8 @@ Match Python. The comparison below has to try each one that applies.
 | Two times in the same zone | compared and subtracted by wall clock | by instant, an hour apart across a clock change |
 | True or false | `""`, `0`, `[]` and missing are all false | only `false` |
 
-Two inputs can't reach Swift unchanged: half an emoji (a lone surrogate) raises `EngineError`, and an invisible
-byte-order mark at the very start of a text is dropped. Leave them out of the comparison.
+One input can't reach Swift: text with half an emoji (a lone surrogate) raises `EngineError`. Leave it out of the
+comparison.
 
 ## Comparing old and new
 
