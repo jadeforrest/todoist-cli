@@ -126,6 +126,31 @@ def find_program(env=os.environ, package: Path = PACKAGE) -> Path:
 # ---------------------------------------------------------------------------
 
 
+_MARK = "\ufeff"  # a byte-order mark
+_ESCAPED_MARK = json.dumps(_MARK).strip('"')
+
+
+def _encoded(request: dict) -> str:
+    """The request as JSON that Foundation reads back unchanged."""
+    text = json.dumps(request)
+    # Also true of a written-out \ufeff, which the walk then leaves as it is.
+    if _ESCAPED_MARK in text:
+        text = json.dumps(_with_spare_marks(request))
+    return text
+
+
+def _with_spare_marks(value: Any) -> Any:
+    """`value` with one more mark on every string and key that starts with one: Foundation's JSON reader
+    drops exactly one from the start of each, even when it is escaped."""
+    if isinstance(value, str):
+        return _MARK + value if value.startswith(_MARK) else value
+    if isinstance(value, dict):
+        return {_with_spare_marks(key): _with_spare_marks(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_with_spare_marks(item) for item in value]
+    return value
+
+
 class Engine:
     """One running engine program."""
 
@@ -145,7 +170,7 @@ class Engine:
 
     def call(self, method: str, params: dict) -> Any:
         self._next_id += 1
-        request = json.dumps({"id": self._next_id, "method": method, "params": params})
+        request = _encoded({"id": self._next_id, "method": method, "params": params})
         try:
             self._process.stdin.write(request.encode() + b"\n")
             self._process.stdin.flush()

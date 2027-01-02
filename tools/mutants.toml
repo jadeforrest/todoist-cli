@@ -1286,3 +1286,23 @@ file = "todoist_cli/todone_core.py"
 old = "i.id: i.todoist_due for i in items"
 new = "i.id: i.due_date for i in items"
 label = "setdate: Todone shows the provisional date as the original"
+
+# --- the bridge: a leading byte-order mark survives the trip to Swift
+
+[[mutant]]
+file = "todoist_cli/engine.py"
+old = "{_with_spare_marks(key): _with_spare_marks(item) for"
+new = "{key: _with_spare_marks(item) for"
+label = "bridge mark: lost from object keys"
+
+[[mutant]]
+file = "todoist_cli/engine.py"
+old = "isinstance(value, (list, tuple))"
+new = "isinstance(value, list)"
+label = "bridge mark: lost inside tuples"
+
+[[mutant]]
+file = "todoist_cli/engine.py"
+old = "    if _ESCAPED_MARK in text:"
+new = "    if False:"
+label = "bridge mark: no extra mark is ever sent"
