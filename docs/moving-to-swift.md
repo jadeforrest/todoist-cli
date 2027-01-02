@@ -24,8 +24,31 @@ Start with functions that call no other Python logic. A piece brings along whate
 `due_edit` needed `planner.recurrence_writable`, which had to move with it.
 
 Good pieces take and return text, numbers, dates and flags, and have tests that patch nothing. Functions that take or
-return the planner's objects follow "Planner objects" below. Anything whose tests replace Python internals (`client.py`,
-`cli.py`, `tracker.py`) needs tests against a pretend server first, and is not a Klod job until it has them.
+return the planner's objects follow "Planner objects" below. Anything whose tests replace Python internals (`cli.py`,
+`tracker.py`) needs tests that don't first, and is not a Klod job until it has them.
+
+`client.py` has them: `tests/test_client_http.py` checks the HTTP that `TodoistClient` really sends, against a pretend
+Todoist on 127.0.0.1. Before moving any of the client, add what is missing there, against the Python. In a test, take the
+`todoist` fixture, script the answers, make the call, then look at what arrived:
+
+```python
+def test_a_read_is_tried_again(todoist):
+    todoist.reply(Reply(503), Reply(200, {"id": "7"}))  # or HANG_UP, STALL, or a function from the request to one
+    assert todoist.client.get_task("7") == {"id": "7"}
+    assert [request.path for request in todoist.requests] == ["/api/v1/tasks/7"] * 2
+```
+
+- A request with no scripted reply fails the test, and so does a reply nobody asked for.
+- Only `api.todoist.com` and `files.todoist.com` over https are answered. Name any other with
+  `todoist.serve("https://cdn.example")`.
+- `todoist.timeouts` and `todoist.retry_afters` hold the waits the client asked for. No test really waits that long.
+- Tests use only the constructor, the public methods, the errors raised and these records, never the session inside.
+
+The fixture's `pretend_todoist` is the only part that knows the client uses `requests`. It is what a move to Swift
+replaces: the new one has to send the Swift client's requests to the server and fill in the same records. The tests
+themselves stay as they are. They pin today's behaviour, bugs included; those are marked "Odd:". The older mocked tests
+in `tests/test_client.py` look inside the session, so they can't judge a Swift client: what happens to them, and to rule 5,
+has to be decided before the client moves.
 
 ## Steps
 
